@@ -24,6 +24,9 @@
   .slider-row{display:grid;grid-template-columns:18px 1fr 52px;align-items:center;gap:8px;margin:5px 0}
   .slider-row label{font-family:var(--mono);color:var(--muted);font-size:12px}
   .slider-row input{width:100%;accent-color:var(--accent);height:4px}
+  .block-hint{display:none;font-size:12px;font-family:var(--mono);color:var(--danger);background:var(--panel2);border:1px solid var(--danger);border-radius:5px;padding:7px 9px;margin-bottom:10px;line-height:1.6}
+  .block-hint.show{display:block}
+  .slider-row.blocked label,.slider-row.blocked .val{color:var(--danger)}
   .val{font-family:var(--mono);font-size:11px;text-align:right;color:var(--ink)}
   .metric{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px dashed var(--line)}
   .metric:last-child{border-bottom:none}.metric .name{color:var(--muted);font-size:12px}.metric .num{font-family:var(--mono);font-size:16px;font-weight:650}
@@ -63,7 +66,7 @@
       <div class="legend" id="footHint"></div>
     </div>
     <div class="card">
-      <h2>③ 改杆长（参数化）</h2><div id="sliders"></div>
+      <h2>③ 改杆长（参数化）</h2><div id="blockHint" class="block-hint"></div><div id="sliders"></div>
       <div class="controls" style="margin-top:12px"><button id="reset" class="warn">恢复当前腿型默认</button></div>
     </div>
   </div>
@@ -201,11 +204,49 @@ function updateTrace(tr,m){if(traceLine){scene.remove(traceLine);traceLine.geome
 /* ===== 状态与 UI ===== */
 const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,preset:"standard",foot:"point",pose:null,tr:null,metrics:null,lastTs:0};
 const $=id=>document.getElementById(id);
+function clampParam(k,target){
+  const base=state.params[k];
+  const trial={...state.params,[k]:target};
+  const r=computeTrace(trial,360);
+  if(r.valid)return{value:target,info:null};
+  const info={fails:r.fails.length,first:r.fails[0]};
+  let lastGood=base;
+  const N=16;
+  for(let i=1;i<=N;i++){
+    const v=base+(target-base)*i/N;
+    if(computeTrace({...state.params,[k]:v},360).valid){lastGood=v;}
+    else{
+      let a=lastGood,b=v;
+      for(let j=0;j<10;j++){const m=(a+b)/2;if(computeTrace({...state.params,[k]:m},360).valid)a=m;else b=m;}
+      let safe=Math.floor(a*10)/10;
+      if(!computeTrace({...state.params,[k]:safe},360).valid)safe=lastGood;
+      return{value:safe,info};
+    }
+  }
+  return{value:lastGood,info};
+}
+let blockTimer=null;
+function showBlock(inp,k,res,target){
+  const hint=$('blockHint');
+  if(res.info){
+    const f=res.info.first;
+    hint.innerHTML='⚠ 已挡住 <b>'+k+'='+target.toFixed(1)+'</b>：'+(f?f.angle.toFixed(1)+'° 无装配解（'+f.reason+'），共 '+res.info.fails+' 个角度失败':'整周不可解')+'，自动停在最近可用值 <b>'+res.value.toFixed(1)+'</b>';
+    hint.classList.add('show');
+    document.querySelectorAll('.slider-row.blocked').forEach(x=>x.classList.remove('blocked'));
+    inp.closest('.slider-row').classList.add('blocked');
+    clearTimeout(blockTimer);
+    blockTimer=setTimeout(()=>{document.querySelectorAll('.slider-row.blocked').forEach(x=>x.classList.remove('blocked'));},1800);
+  }else{
+    hint.classList.remove('show');
+    inp.closest('.slider-row').classList.remove('blocked');
+  }
+}
 function buildPresets(){$('presets').innerHTML=Object.entries(PRESETS).map(([k,v])=>`<button class="preset ${k==='standard'?'active':''}" data-preset="${k}">${v.name}<small>${v.desc}</small></button>`).join('');
   $('presets').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.preset=b.dataset.preset;state.params={...PRESETS[state.preset].p};
-    $('presets').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));syncSliders();recompute();fitView();});}
+    $('presets').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));$('blockHint').classList.remove('show');syncSliders();recompute();fitView();});}
 function buildSliders(){$('sliders').innerHTML=ORDER.map(k=>`<div class="slider-row"><label>${k}</label><input type="range" data-k="${k}" min="${RANGES[k][0]}" max="${RANGES[k][1]}" step="0.1" value="${state.params[k]}"><span class="val" id="v_${k}">${state.params[k].toFixed(1)}</span></div>`).join('');
-  $('sliders').querySelectorAll('input').forEach(inp=>inp.oninput=()=>{const k=inp.dataset.k;state.params[k]=parseFloat(inp.value);$('v_'+k).textContent=state.params[k].toFixed(1);
+  $('sliders').querySelectorAll('input').forEach(inp=>inp.oninput=()=>{const k=inp.dataset.k,target=parseFloat(inp.value),res=clampParam(k,target);
+    state.params[k]=res.value;inp.value=res.value;$('v_'+k).textContent=res.value.toFixed(1);showBlock(inp,k,res,target);
     $('presets').querySelectorAll('button').forEach(x=>x.classList.remove('active'));recompute();});}
 function syncSliders(){ORDER.forEach(k=>{const inp=$('sliders').querySelector(`input[data-k="${k}"]`);if(inp){inp.value=state.params[k];$('v_'+k).textContent=state.params[k].toFixed(1);}});}
 function recompute(){
@@ -242,7 +283,7 @@ $('step').onclick=()=>{state.angle=(state.angle+5)%360;};
 $('traceToggle').onclick=()=>{state.trace=!state.trace;$('traceToggle').textContent=state.trace?'隐藏轨迹':'显示轨迹';
   if(traceLine)traceLine.visible=state.trace;if(stanceLine)stanceLine.visible=state.trace;};
 $('speed').oninput=e=>{state.speed=+e.target.value;$('speedVal').textContent=state.speed+'°/s';};
-$('reset').onclick=()=>{state.params={...PRESETS[state.preset]?.p||DEFAULT_PARAMS};syncSliders();recompute();fitView();};
+$('reset').onclick=()=>{state.params={...PRESETS[state.preset]?.p||DEFAULT_PARAMS};$('blockHint').classList.remove('show');syncSliders();recompute();fitView();};
 $('viewReset').onclick=fitView;
 $('footmodes').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.foot=b.dataset.foot;
   $('footmodes').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));

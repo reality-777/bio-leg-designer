@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+<title>仿生步行机构参数化设计器 · 3D 版</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2230;--line:#2b3444;--ink:#e6edf3;--muted:#8b949e;--accent:#4fd1c5;--warn:#f6ad55;--danger:#f87171;--ok:#68d391;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px}
+  header{padding:14px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  header h1{margin:0;font-size:17px;font-weight:650}.tag{color:var(--accent);font-family:var(--mono);font-size:12px;border:1px solid var(--accent);border-radius:4px;padding:2px 7px}
+  header .note{color:var(--muted);font-size:12px;margin-left:auto}header a{color:var(--muted);font-size:12px;text-decoration:none;border:1px solid var(--line);padding:4px 9px;border-radius:5px}
+  header a:hover{color:var(--accent);border-color:var(--accent)}
+  .layout{display:grid;grid-template-columns:330px 1fr 290px;gap:12px;padding:12px;align-items:start}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+  .card h2{margin:0 0 12px;font-size:13px;color:var(--accent);font-weight:650;letter-spacing:.5px}
+  .stage{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;position:relative}
+  #view{width:100%;height:580px;display:block;border-radius:6px;background:#0a0e14;position:relative}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+  button,select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:7px 11px;font-size:13px;cursor:pointer;font-family:inherit}
+  button:hover,select:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:#07221f;border-color:var(--accent);font-weight:650}
+  button.warn{border-color:var(--warn);color:var(--warn)}
+  .slider-row{display:grid;grid-template-columns:18px 1fr 52px;align-items:center;gap:8px;margin:5px 0}
+  .slider-row label{font-family:var(--mono);color:var(--muted);font-size:12px}
+  .slider-row input{width:100%;accent-color:var(--accent);height:4px}
+  .block-hint{display:none;font-size:12px;font-family:var(--mono);color:var(--danger);background:var(--panel2);border:1px solid var(--danger);border-radius:5px;padding:7px 9px;margin-bottom:10px;line-height:1.6}
+  .block-hint.show{display:block}
+  .slider-row.blocked label,.slider-row.blocked .val{color:var(--danger)}
+  .val{font-family:var(--mono);font-size:11px;text-align:right;color:var(--ink)}
+  .metric{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px dashed var(--line)}
+  .metric:last-child{border-bottom:none}.metric .name{color:var(--muted);font-size:12px}.metric .num{font-family:var(--mono);font-size:16px;font-weight:650}
+  .score-big{font-family:var(--mono);font-size:34px;color:var(--accent);font-weight:700}
+  .status{font-family:var(--mono);font-size:12px;padding:8px 10px;border-radius:5px;background:var(--panel2);color:var(--muted);margin-top:8px}
+  .status.ok{color:var(--ok)}.status.bad{color:var(--danger)}
+  .presets{display:grid;gap:6px}.preset{text-align:left;padding:9px 10px}.preset.active{border-color:var(--accent);background:#12312e;color:var(--accent)}
+  .preset small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+  .legend{font-size:11px;color:var(--muted);line-height:1.7;margin-top:8px}
+  .footmodes{display:flex;gap:6px}.footmodes button{flex:1;font-size:12px;padding:6px 4px}
+  .sw{width:12px;height:12px;border-radius:2px;display:inline-block;vertical-align:middle;margin-right:5px}
+  details summary{cursor:pointer;color:var(--muted);font-size:12px}
+  .loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-family:var(--mono);pointer-events:none}
+  @media(max-width:1100px){.layout{grid-template-columns:1fr}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header>
+  <h1>仿生步行机构参数化设计器 · 3D</h1>
+  <span class="tag">Jansen Leg Studio 3D</span>
+  <a href="index-2d.html">切换 2D 版</a>
+  <span class="note">拖拽旋转 · 滚轮缩放 · 右键平移</span>
+</header>
+<div class="layout">
+  <div>
+    <div class="card">
+      <h2>① 换腿型（预设模块）</h2><div class="presets" id="presets"></div>
+      <h2 style="margin-top:16px">② 换足端（可换零件）</h2>
+      <div class="footmodes" id="footmodes">
+        <button data-foot="point" class="active">尖足</button>
+        <button data-foot="flat">平板足</button>
+        <button data-foot="wheel">滚轮足</button>
+      </div>
+      <div class="legend" id="footHint"></div>
+    </div>
+    <div class="card">
+      <h2>③ 改杆长（参数化）</h2><div id="blockHint" class="block-hint"></div><div id="sliders"></div>
+      <div class="controls" style="margin-top:12px"><button id="reset" class="warn">恢复当前腿型默认</button></div>
+    </div>
+  </div>
+  <div class="stage">
+    <div class="controls">
+      <button id="play" class="primary">▶ 播放</button>
+      <button id="step">单步 +5°</button>
+      <button id="traceToggle">隐藏轨迹</button>
+      <button id="viewReset">重置视角</button>
+      <label style="color:var(--muted);font-size:12px">转速
+        <input type="range" id="speed" min="5" max="180" value="60" style="width:100px;vertical-align:middle">
+        <span id="speedVal" class="val">60°/s</span></label>
+    </div>
+    <div id="view"><div class="loading" id="loading">正在加载 3D 引擎…</div></div>
+    <div class="status" id="status">初始化中…</div>
+    <div class="legend">
+      <span class="sw" style="background:#9aa7b8"></span>机架/连杆
+      <span class="sw" style="background:#f6ad55"></span>曲柄
+      <span class="sw" style="background:#f87171"></span>足端轨迹
+      <span class="sw" style="background:#68d391"></span>接地平底段
+    </div>
+  </div>
+  <div>
+    <div class="card"><h2>综合评分</h2><div class="score-big" id="score">--</div>
+      <div style="color:var(--muted);font-size:11px">步幅45 + 平底35 + 抬腿15 + 闭合5</div></div>
+    <div class="card"><h2>轨迹指标</h2>
+      <div class="metric"><span class="name">步幅 stride</span><span class="num" id="mStride">--</span></div>
+      <div class="metric"><span class="name">平底起伏 flatness</span><span class="num" id="mFlat">--</span></div>
+      <div class="metric"><span class="name">抬腿高度 clearance</span><span class="num" id="mClr">--</span></div>
+      <div class="metric"><span class="name">闭合误差 closure</span><span class="num" id="mClose">--</span></div>
+      <div class="metric"><span class="name">接地占比</span><span class="num" id="mStance">--</span></div></div>
+    <div class="card"><h2>装配合法性</h2>
+      <div class="metric"><span class="name">整周可解角度</span><span class="num" id="mValid">--</span></div>
+      <div id="failMsg" class="status" style="font-size:11px">—</div></div>
+    <div class="card"><h2>用法与导出</h2>
+      <div class="controls"><button id="exportJson">导出参数 JSON</button></div>
+      <details style="margin-top:10px"><summary>操作说明</summary><div class="legend">
+        拖拽滑块改任一杆长 → 3D 机构与轨迹实时重建。鼠标拖拽旋转视角、滚轮缩放。
+        某种参数使机构某角度无装配解时会红字报告——这正是参数化设计的工程约束。
+      </div></details></div>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ===== 运动学核心（与 core/ 的 Python 算法一一对应） ===== */
+const DEFAULT_PARAMS={a:38.0,b:41.5,c:39.3,d:40.1,e:55.8,f:39.4,g:36.7,h:65.7,i:49.0,j:50.0,k:61.9,l:7.8,m:15.0};
+const ORDER=["a","b","c","d","e","f","g","h","i","j","k","l","m"];
+const RANGES={a:[10,90],b:[15,110],c:[15,110],d:[15,110],e:[20,130],f:[15,110],g:[15,110],h:[20,150],i:[20,120],j:[20,120],k:[20,140],l:[0,40],m:[5,45]};
+const PRESETS={
+  standard:{name:"标准 Jansen 腿",desc:"holy numbers 原始值，平底段最经典",p:{...DEFAULT_PARAMS}},
+  longstride:{name:"长步幅腿",desc:"加长 h/i 小腿，步幅 73.8（+10%）",p:{...DEFAULT_PARAMS,h:70.0,i:60.0,f:44.0,g:38.0}},
+  highstep:{name:"高越障腿",desc:"抬高曲柄轴、缩短曲柄，抬腿高度 +27%",p:{...DEFAULT_PARAMS,a:36.0,m:13.0,l:6.0}}
+};
+const FOOT_HINT={point:"尖足：接地近似一点，适合松软沙地——Strandbeest 的原始形态。",flat:"平板足：增大接地面积、降低压强，适合硬地承载。",wheel:"滚轮足：把滑动摩擦变滚动摩擦，牺牲平底稳定性换更高效率。"};
+const LINKS=[["ground","upperJoint"],["ground","lowerJoint"],["ground","leftJoint"],["crankCenter","crankEnd"],["crankEnd","upperJoint"],["crankEnd","lowerJoint"],["upperJoint","leftJoint"],["leftJoint","kneeJoint"],["lowerJoint","kneeJoint"],["lowerJoint","foot"],["kneeJoint","foot"]];
+const JOINT_KEYS=["ground","crankCenter","crankEnd","upperJoint","lowerJoint","leftJoint","kneeJoint","foot"];
+const P=(x,y)=>({x,y});const dist=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
+function circleInt(c0,r0,c1,r1){const dx=c1.x-c0.x,dy=c1.y-c0.y,d=Math.hypot(dx,dy),eps=1e-9;
+  if(r0<=0||r1<=0)throw Error("杆长须为正");if(d<eps)throw Error("圆心重合");
+  if(d>r0+r1+eps)throw Error("两圆相距过远");if(d<Math.abs(r0-r1)-eps)throw Error("一圆包含另一圆");
+  const a=(r0*r0-r1*r1+d*d)/(2*d),h2=r0*r0-a*a;if(h2<-eps)throw Error("无实数交点");
+  const h=Math.sqrt(Math.max(h2,0)),mx=c0.x+a*dx/d,my=c0.y+a*dy/d;
+  return[P(mx-dy*h/d,my+dx*h/d),P(mx+dy*h/d,my-dx*h/d)];}
+function pick(c,prev,key){if(prev)return c.reduce((b,x)=>dist(x,prev)<dist(b,prev)?x:b);return c.reduce((b,x)=>key(x)<key(b)?x:b);}
+function solvePose(p,angleDeg,prev){
+  const ground=P(0,0),cc=P(p.a,p.l),rad=angleDeg*Math.PI/180;
+  const ce=P(cc.x+p.m*Math.cos(rad),cc.y+p.m*Math.sin(rad));
+  const up=pick(circleInt(ground,p.b,ce,p.j),prev?.upperJoint??null,c=>-c.y);
+  const lo=pick(circleInt(ground,p.c,ce,p.k),prev?.lowerJoint??null,c=>c.y);
+  const le=pick(circleInt(ground,p.d,up,p.e),prev?.leftJoint??null,c=>c.x);
+  const kn=pick(circleInt(le,p.f,lo,p.g),prev?.kneeJoint??null,c=>c.x);
+  const ft=pick(circleInt(kn,p.h,lo,p.i),prev?.foot??null,c=>c.y);
+  return{ground,crankCenter:cc,crankEnd:ce,upperJoint:up,lowerJoint:lo,leftJoint:le,kneeJoint:kn,foot:ft};}
+function computeTrace(p,n=360){const pts=[],poses=[],fails=[];let prev=null;
+  for(let i=0;i<n;i++){const ang=360*i/n;
+    try{const pose=solvePose(p,ang,prev);prev=pose;poses.push(pose);pts.push(pose.foot);}catch(e){fails.push({angle:ang,reason:e.message});}}
+  return{pts,poses,fails,valid:fails.length===0&&pts.length===n};}
+function evaluate(pts){if(pts.length<8)return{ok:false};
+  const ys=pts.map(p=>p.y),ymax=Math.max(...ys),ymin=Math.min(...ys),clr=ymax-ymin;
+  const tol=Math.min(Math.max(clr*0.12,2),15);
+  const st=pts.filter(p=>p.y<=ymin+tol),sx=st.map(p=>p.x),sy=st.map(p=>p.y);
+  const stride=sx.length?Math.max(...sx)-Math.min(...sx):0;
+  const flat=sy.length?Math.max(...sy)-Math.min(...sy):0;
+  const closure=dist(pts[0],pts[pts.length-1]);
+  return{ok:true,stride,flatness:flat,clearance:clr,closure,stance:st.length/pts.length,groundY:ymin,tol};}
+function scoreOf(m){if(!m.ok)return 0;
+  return Math.min(m.stride/75,1)*45+Math.max(0,1-m.flatness/8)*35+Math.max(0,1-Math.abs(m.clearance-25)/40)*15+Math.max(0,1-m.closure/5)*5;}
+
+/* ===== 3D 场景 ===== */
+const host=document.getElementById('view');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0a0e14);
+const camera=new THREE.PerspectiveCamera(45,1,0.1,2000);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+host.appendChild(renderer.domElement);
+const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=0.08;
+scene.add(new THREE.AmbientLight(0xffffff,0.75));
+const dir=new THREE.DirectionalLight(0xffffff,1.6);dir.position.set(80,120,100);dir.castShadow=true;
+dir.shadow.mapSize.set(2048,2048);dir.shadow.camera.left=-150;dir.shadow.camera.right=150;dir.shadow.camera.top=150;dir.shadow.camera.bottom=-150;
+scene.add(dir);
+const fill=new THREE.DirectionalLight(0x88bbff,0.35);fill.position.set(-60,40,-80);scene.add(fill);
+
+const matLink=new THREE.MeshStandardMaterial({color:0x9aa7b8,metalness:0.65,roughness:0.35});
+const matCrank=new THREE.MeshStandardMaterial({color:0xf6ad55,metalness:0.5,roughness:0.35});
+const matJoint=new THREE.MeshStandardMaterial({color:0xe2e8f0,metalness:0.3,roughness:0.5});
+const matFixed=new THREE.MeshStandardMaterial({color:0x4fd1c5,metalness:0.6,roughness:0.3,emissive:0x0d3b36});
+const matFoot=new THREE.MeshStandardMaterial({color:0xf87171,metalness:0.4,roughness:0.4});
+const DY=new THREE.Vector3(0,1,0);
+const linkMeshes=LINKS.map((_,i)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,1,12),i===3?matCrank:matLink);m.castShadow=true;scene.add(m);return m;});
+const jointMeshes={};JOINT_KEYS.forEach(k=>{const m=new THREE.Mesh(new THREE.SphereGeometry(k==='ground'||k==='crankCenter'?4.2:3.2,16,12),k==='ground'||k==='crankCenter'?matFixed:matJoint);m.castShadow=true;scene.add(m);jointMeshes[k]=m;});
+let footMesh=null;
+function rebuildFoot(mode){if(footMesh)scene.remove(footMesh);
+  const g=mode==='point'?new THREE.ConeGeometry(5,11,16):mode==='flat'?new THREE.BoxGeometry(16,4,12):new THREE.CylinderGeometry(7,7,5,20);
+  footMesh=new THREE.Mesh(g,matFoot);footMesh.castShadow=true;scene.add(footMesh);}
+rebuildFoot('point');
+
+const groundMat=new THREE.MeshStandardMaterial({color:0x141b26,metalness:0.1,roughness:0.95});
+let groundPlane=null;const grid=new THREE.GridHelper(400,40,0x2b3444,0x1c2634);grid.position.y=0;scene.add(grid);
+let traceLine=null,stanceLine=null;
+function V(p){return new THREE.Vector3(p.x,p.y,0);}
+function setBar(mesh,p0,p1){const a=V(p0),b=V(p1);const mid=a.clone().add(b).multiplyScalar(0.5);
+  const d=b.clone().sub(a);const len=d.length();mesh.position.copy(mid);mesh.quaternion.setFromUnitVectors(DY,d.clone().normalize());mesh.scale.set(1,len,1);}
+function updateGround(gy){if(groundPlane){scene.remove(groundPlane);groundPlane.geometry.dispose();}
+  groundPlane=new THREE.Mesh(new THREE.PlaneGeometry(400,400),groundMat);groundPlane.rotation.x=-Math.PI/2;groundPlane.position.set(0,gy-1,0);groundPlane.receiveShadow=true;scene.add(groundPlane);
+  grid.position.y=gy-1.02;}
+function updateTrace(tr,m){if(traceLine){scene.remove(traceLine);traceLine.geometry.dispose();}
+  if(stanceLine){scene.remove(stanceLine);stanceLine.geometry.dispose();}
+  const pts3=tr.pts.map(p=>V(p));pts3.push(pts3[0].clone());
+  traceLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts3),new THREE.LineBasicMaterial({color:0xf87171,transparent:true,opacity:0.55}));scene.add(traceLine);
+  const stance=tr.pts.filter(p=>p.y<=m.groundY+m.tol).map(p=>V(p));
+  if(stance.length>1){stanceLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(stance),new THREE.LineBasicMaterial({color:0x68d391}));scene.add(stanceLine);}}
+
+/* ===== 状态与 UI ===== */
+const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,preset:"standard",foot:"point",pose:null,tr:null,metrics:null,lastTs:0};
+const $=id=>document.getElementById(id);
+function clampParam(k,target){
+  const base=state.params[k];
+  const trial={...state.params,[k]:target};
+  const r=computeTrace(trial,360);
+  if(r.valid)return{value:target,info:null};
+  const info={fails:r.fails.length,first:r.fails[0]};
+  let lastGood=base;
+  const N=16;
+  for(let i=1;i<=N;i++){
+    const v=base+(target-base)*i/N;
+    if(computeTrace({...state.params,[k]:v},360).valid){lastGood=v;}
+    else{
+      let a=lastGood,b=v;
+      for(let j=0;j<10;j++){const m=(a+b)/2;if(computeTrace({...state.params,[k]:m},360).valid)a=m;else b=m;}
+      let safe=Math.floor(a*10)/10;
+      if(!computeTrace({...state.params,[k]:safe},360).valid)safe=lastGood;
+      return{value:safe,info};
+    }
+  }
+  return{value:lastGood,info};
+}
+let blockTimer=null;
+function showBlock(inp,k,res,target){
+  const hint=$('blockHint');
+  if(res.info){
+    const f=res.info.first;
+    hint.innerHTML='⚠ 已挡住 <b>'+k+'='+target.toFixed(1)+'</b>：'+(f?f.angle.toFixed(1)+'° 无装配解（'+f.reason+'），共 '+res.info.fails+' 个角度失败':'整周不可解')+'，自动停在最近可用值 <b>'+res.value.toFixed(1)+'</b>';
+    hint.classList.add('show');
+    document.querySelectorAll('.slider-row.blocked').forEach(x=>x.classList.remove('blocked'));
+    inp.closest('.slider-row').classList.add('blocked');
+    clearTimeout(blockTimer);
+    blockTimer=setTimeout(()=>{document.querySelectorAll('.slider-row.blocked').forEach(x=>x.classList.remove('blocked'));},1800);
+  }else{
+    hint.classList.remove('show');
+    inp.closest('.slider-row').classList.remove('blocked');
+  }
+}
+function buildPresets(){$('presets').innerHTML=Object.entries(PRESETS).map(([k,v])=>`<button class="preset ${k==='standard'?'active':''}" data-preset="${k}">${v.name}<small>${v.desc}</small></button>`).join('');
+  $('presets').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.preset=b.dataset.preset;state.params={...PRESETS[state.preset].p};
+    $('presets').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));$('blockHint').classList.remove('show');syncSliders();recompute();fitView();});}
+function buildSliders(){$('sliders').innerHTML=ORDER.map(k=>`<div class="slider-row"><label>${k}</label><input type="range" data-k="${k}" min="${RANGES[k][0]}" max="${RANGES[k][1]}" step="0.1" value="${state.params[k]}"><span class="val" id="v_${k}">${state.params[k].toFixed(1)}</span></div>`).join('');
+  $('sliders').querySelectorAll('input').forEach(inp=>inp.oninput=()=>{const k=inp.dataset.k,target=parseFloat(inp.value),res=clampParam(k,target);
+    state.params[k]=res.value;inp.value=res.value;$('v_'+k).textContent=res.value.toFixed(1);showBlock(inp,k,res,target);
+    $('presets').querySelectorAll('button').forEach(x=>x.classList.remove('active'));recompute();});}
+function syncSliders(){ORDER.forEach(k=>{const inp=$('sliders').querySelector(`input[data-k="${k}"]`);if(inp){inp.value=state.params[k];$('v_'+k).textContent=state.params[k].toFixed(1);}});}
+function recompute(){
+  state.tr=computeTrace(state.params,360);state.metrics=evaluate(state.tr.pts);const m=state.metrics;
+  $('score').textContent=scoreOf(m).toFixed(1);
+  $('mStride').textContent=m.ok?m.stride.toFixed(2):'--';$('mFlat').textContent=m.ok?m.flatness.toFixed(2):'--';
+  $('mClr').textContent=m.ok?m.clearance.toFixed(2):'--';$('mClose').textContent=m.ok?m.closure.toFixed(3):'--';
+  $('mStance').textContent=m.ok?(m.stance*100).toFixed(1)+'%':'--';$('mValid').textContent=state.tr.pts.length+' / 360';
+  const st=$('status');
+  if(!state.tr.valid){st.className='status bad';st.textContent=`⚠ ${state.tr.fails.length} 个曲柄角无装配解，首个失败 @ ${state.tr.fails[0].angle.toFixed(1)}°：${state.tr.fails[0].reason}`;
+    $('failMsg').className='status bad';$('failMsg').textContent=`无解 ${state.tr.fails.length} 处 — 该组杆长不可用于整周运动`;}
+  else{st.className='status ok';st.textContent=`✓ 整周 360° 可装配 · 曲柄角 ${state.angle.toFixed(1)}°`;
+    $('failMsg').className='status';$('failMsg').textContent='全部角度有实数解 ✓';}
+  if(m.ok){updateGround(m.groundY);updateTrace(state.tr,m);}
+  state.pose=null;}
+function updatePose(){const pose=solvePose(state.params,state.angle,state.pose);state.pose=pose;
+  LINKS.forEach(([a,b],i)=>setBar(linkMeshes[i],pose[a],pose[b]));
+  JOINT_KEYS.forEach(k=>jointMeshes[k].position.copy(V(pose[k])));footMesh.position.copy(V(pose.foot));}
+function fitView(){const m=state.metrics;if(!m.ok)return;
+  // 机构的固定铰点在 y=0、地面在 y=groundY（负值），取两者中点为观察中心。
+  const cy=(0+m.groundY)/2;
+  const span=Math.max(120,Math.abs(m.groundY)*2.2);
+  controls.target.set(m.stride*0.35,cy,0);
+  camera.position.set(span*0.35,cy+span*0.28,span*1.15);
+  camera.lookAt(m.stride*0.35,cy,0);controls.update();}
+function resize(){const w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}
+function loop(ts){if(state.playing){const dt=Math.min((ts-state.lastTs)/1000,0.05);state.angle=(state.angle+state.speed*dt)%360;}
+  state.lastTs=ts;updatePose();controls.update();renderer.render(scene,camera);
+  if(state.playing&&state.tr.valid)$('status').textContent=`✓ 整周 360° 可装配 · 曲柄角 ${state.angle.toFixed(1)}°`;
+  requestAnimationFrame(loop);}
+
+$('play').onclick=()=>{state.playing=!state.playing;$('play').textContent=state.playing?'❚❚ 暂停':'▶ 播放';$('play').classList.toggle('primary',!state.playing);};
+$('step').onclick=()=>{state.angle=(state.angle+5)%360;};
+$('traceToggle').onclick=()=>{state.trace=!state.trace;$('traceToggle').textContent=state.trace?'隐藏轨迹':'显示轨迹';
+  if(traceLine)traceLine.visible=state.trace;if(stanceLine)stanceLine.visible=state.trace;};
+$('speed').oninput=e=>{state.speed=+e.target.value;$('speedVal').textContent=state.speed+'°/s';};
+$('reset').onclick=()=>{state.params={...PRESETS[state.preset]?.p||DEFAULT_PARAMS};$('blockHint').classList.remove('show');syncSliders();recompute();fitView();};
+$('viewReset').onclick=fitView;
+$('footmodes').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.foot=b.dataset.foot;
+  $('footmodes').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));
+  $('footHint').textContent=FOOT_HINT[state.foot];rebuildFoot(state.foot);});
+$('exportJson').onclick=()=>{const data={preset:state.preset,foot:state.foot,params:state.params,metrics:state.metrics};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download="jansen-leg-config.json";a.click();URL.revokeObjectURL(a.href);};
+window.addEventListener('resize',resize);
+
+buildPresets();buildSliders();$('footHint').textContent=FOOT_HINT.point;
+recompute();resize();fitView();$('loading').remove();requestAnimationFrame(loop);
+
+/* ==== AUTOMATED PROBE ==== */
+setTimeout(()=>{
+  const inp=$('sliders').querySelector('input[data-k="b"]');
+  const before=state.params.b;
+  inp.value='110'; inp.dispatchEvent(new Event('input'));
+  const hint=$('blockHint');
+  const doc=document.createElement('div');doc.id='probeResult';
+  doc.setAttribute('data-before',before);
+  doc.setAttribute('data-value',state.params.b);
+  doc.setAttribute('data-slider',inp.value);
+  doc.setAttribute('data-hint-shown',hint.classList.contains('show')?'1':'0');
+  doc.setAttribute('data-hint-text',hint.textContent);
+  doc.setAttribute('data-blocked',inp.closest('.slider-row').classList.contains('blocked')?'1':'0');
+  doc.setAttribute('data-valid',computeTrace(state.params,360).valid?'1':'0');
+  document.body.appendChild(doc);
+},1200);
+
+</script>
+</body>
+</html>
