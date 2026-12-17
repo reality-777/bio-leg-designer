@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仿生步行机构参数化设计器 · Jansen Leg Studio</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --panel2: #1c2230; --line: #2b3444;
+    --ink: #e6edf3; --muted: #8b949e; --accent: #4fd1c5; --warn: #f6ad55;
+    --danger: #f87171; --ok: #68d391; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 14px; }
+  header { padding: 14px 22px; border-bottom: 1px solid var(--line); display: flex;
+    align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: .3px; }
+  header .tag { color: var(--accent); font-family: var(--mono); font-size: 12px;
+    border: 1px solid var(--accent); border-radius: 4px; padding: 2px 7px; }
+  header .note { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .layout { display: grid; grid-template-columns: 330px 1fr 290px; gap: 12px; padding: 12px; align-items: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { margin: 0 0 12px; font-size: 13px; color: var(--accent); font-weight: 650;
+    text-transform: uppercase; letter-spacing: .6px; }
+  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px; position: relative; }
+  canvas { width: 100%; height: 560px; display: block; border-radius: 6px; background: #0a0e14; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  button, select { background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 5px; padding: 7px 11px; font-size: 13px; cursor: pointer; font-family: inherit; }
+  button:hover, select:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #07221f; border-color: var(--accent); font-weight: 650; }
+  button.warn { border-color: var(--warn); color: var(--warn); }
+  .slider-row { display: grid; grid-template-columns: 18px 1fr 52px; align-items: center;
+    gap: 8px; margin: 5px 0; }
+  .slider-row label { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+  .slider-row input { width: 100%; accent-color: var(--accent); height: 4px; }
+  .slider-row .val { font-family: var(--mono); font-size: 11px; text-align: right; color: var(--ink); }
+  .metric { display: flex; justify-content: space-between; align-items: baseline;
+    padding: 7px 0; border-bottom: 1px dashed var(--line); }
+  .metric:last-child { border-bottom: none; }
+  .metric .name { color: var(--muted); font-size: 12px; }
+  .metric .num { font-family: var(--mono); font-size: 16px; font-weight: 650; }
+  .score-big { font-family: var(--mono); font-size: 34px; color: var(--accent); font-weight: 700; }
+  .status { font-family: var(--mono); font-size: 12px; padding: 8px 10px; border-radius: 5px;
+    background: var(--panel2); color: var(--muted); margin-top: 8px; }
+  .status.ok { color: var(--ok); }
+  .status.bad { color: var(--danger); }
+  .presets { display: grid; gap: 6px; }
+  .preset { text-align: left; padding: 9px 10px; }
+  .preset.active { border-color: var(--accent); background: #12312e; color: var(--accent); }
+  .preset small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .legend { font-size: 11px; color: var(--muted); line-height: 1.7; }
+  .legline { width: 14px; height: 3px; display: inline-block; vertical-align: middle; margin-right: 5px; }
+  .footmodes { display: flex; gap: 6px; }
+  .footmodes button { flex: 1; font-size: 12px; padding: 6px 4px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>仿生步行机构参数化设计器</h1>
+  <span class="tag">方案一 · Jansen Leg Studio</span>
+  <span class="note">纯软件仿真 · 零依赖 · 双击即开 · 第 9 章仿生结构基因进化</span>
+</header>
+
+<div class="layout">
+  <!-- 左：参数与模块 -->
+  <div>
+    <div class="card">
+      <h2>① 换腿型（预设模块）</h2>
+      <div class="presets" id="presets"></div>
+      <h2 style="margin-top:16px">② 换足端（可换零件）</h2>
+      <div class="footmodes" id="footmodes">
+        <button data-foot="point" class="active">尖足</button>
+        <button data-foot="flat">平板足</button>
+        <button data-foot="wheel">滚轮足</button>
+      </div>
+      <div class="legend" style="margin-top:10px" id="footHint"></div>
+    </div>
+
+    <div class="card">
+      <h2>③ 改杆长（参数化）</h2>
+      <div id="sliders"></div>
+      <div class="controls" style="margin-top:12px">
+        <button id="reset" class="warn">恢复当前腿型默认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 中：动画舞台 -->
+  <div class="stage">
+    <div class="controls">
+      <button id="play" class="primary">▶ 播放</button>
+      <button id="step">单步 +5°</button>
+      <button id="traceToggle">隐藏轨迹</button>
+      <label style="color:var(--muted);font-size:12px">转速
+        <input type="range" id="speed" min="5" max="180" value="60" style="width:100px;vertical-align:middle">
+        <span id="speedVal" class="val" style="font-family:var(--mono)">60°/s</span>
+      </label>
+    </div>
+    <canvas id="scene"></canvas>
+    <div class="status" id="status">初始化中…</div>
+    <div class="legend" style="margin-top:8px">
+      <span class="legline" style="background:#4fd1c5"></span>机架/连杆
+      <span class="legline" style="background:#f6ad55"></span>曲柄
+      <span class="legline" style="background:#f87171"></span>足端轨迹
+      <span class="legline" style="background:#68d391"></span>接地平底段
+    </div>
+  </div>
+
+  <!-- 右：指标 -->
+  <div>
+    <div class="card">
+      <h2>综合评分</h2>
+      <div class="score-big" id="score">--</div>
+      <div style="color:var(--muted);font-size:11px">步幅45 + 平底35 + 抬腿15 + 闭合5</div>
+    </div>
+    <div class="card">
+      <h2>轨迹指标</h2>
+      <div class="metric"><span class="name">步幅 stride</span><span class="num" id="mStride">--</span></div>
+      <div class="metric"><span class="name">平底起伏 flatness</span><span class="num" id="mFlat">--</span></div>
+      <div class="metric"><span class="name">抬腿高度 clearance</span><span class="num" id="mClr">--</span></div>
+      <div class="metric"><span class="name">闭合误差 closure</span><span class="num" id="mClose">--</span></div>
+      <div class="metric"><span class="name">接地占比</span><span class="num" id="mStance">--</span></div>
+    </div>
+    <div class="card">
+      <h2>装配合法性</h2>
+      <div class="metric"><span class="name">整周可解角度</span><span class="num" id="mValid">--</span></div>
+      <div id="failMsg" class="status" style="font-size:11px">—</div>
+    </div>
+    <div class="card">
+      <h2>用法与导出</h2>
+      <div class="controls">
+        <button id="exportJson">导出参数 JSON</button>
+      </div>
+      <details style="margin-top:10px">
+        <summary>操作说明</summary>
+        <div class="legend" style="margin-top:8px">
+          拖滑块改任一杆长 → 轨迹与指标实时重算；某个角度无解会在下方红字报告，
+          这正是「参数化不能乱改」的工程约束体现。换腿型会整组替换 13 个参数。
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================= 运动学核心（与 core/ 的 Python 算法一一对应） ================= */
+const DEFAULT_PARAMS = {
+  a:38.0,b:41.5,c:39.3,d:40.1,e:55.8,f:39.4,g:36.7,h:65.7,i:49.0,j:50.0,k:61.9,l:7.8,m:15.0
+};
+const ORDER = ["a","b","c","d","e","f","g","h","i","j","k","l","m"];
+const RANGES = {
+  a:[10,90],b:[15,110],c:[15,110],d:[15,110],e:[20,130],f:[15,110],
+  g:[15,110],h:[20,150],i:[20,120],j:[20,120],k:[20,140],l:[0,40],m:[5,45]
+};
+// 预设腿型：同一套拓扑，不同杆长组合 → 不同运动特性（这就是"参数化换模块"）
+const PRESETS = {
+  standard: { name:"标准 Jansen 腿", desc:"holy numbers 原始值，平底段最经典",
+    p:{...DEFAULT_PARAMS} },
+  longstride: { name:"长步幅腿", desc:"加长 h/i 小腿，步幅更大、平底略降",
+    p:{...DEFAULT_PARAMS, h:72.0, i:56.0, g:42.0, f:42.0} },
+  highstep: { name:"高越障腿", desc:"抬高曲柄轴、缩短曲柄，抬腿高度 +27%",
+    p:{...DEFAULT_PARAMS, a:36.0, m:13.0, l:6.0} }
+};
+const FOOT_HINT = {
+  point:"尖足：接地近似一点，适合松软沙地——Strandbeest 的原始形态。",
+  flat:"平板足：增大接地面积、降低压强，适合硬地承载（第 14 章工程性考量）。",
+  wheel:"滚轮足：把滑动摩擦变滚动摩擦，牺牲平底稳定性换更高效率。"
+};
+
+const P = (x,y)=>({x,y});
+const dist=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
+function circleInt(c0,r0,c1,r1){
+  const dx=c1.x-c0.x, dy=c1.y-c0.y, d=Math.hypot(dx,dy), eps=1e-9;
+  if(r0<=0||r1<=0) throw Error("杆长须为正");
+  if(d<eps) throw Error("圆心重合");
+  if(d>r0+r1+eps) throw Error("两圆相距过远");
+  if(d<Math.abs(r0-r1)-eps) throw Error("一圆包含另一圆");
+  const a=(r0*r0-r1*r1+d*d)/(2*d), h2=r0*r0-a*a;
+  if(h2<-eps) throw Error("无实数交点");
+  const h=Math.sqrt(Math.max(h2,0));
+  const mx=c0.x+a*dx/d, my=c0.y+a*dy/d;
+  return [P(mx-dy*h/d,my+dx*h/d), P(mx+dy*h/d,my-dx*h/d)];
+}
+function pick(cands,prev,key){
+  if(prev) return cands.reduce((best,c)=>dist(c,prev)<dist(best,prev)?c:best);
+  return cands.reduce((best,c)=>key(c)<key(best)?c:best);
+}
+function solvePose(p,angleDeg,prev){
+  const ground=P(0,0), cc=P(p.a,p.l), rad=angleDeg*Math.PI/180;
+  const ce=P(cc.x+p.m*Math.cos(rad), cc.y+p.m*Math.sin(rad));
+  const up=pick(circleInt(ground,p.b,ce,p.j), prev?.upperJoint??null, c=>-c.y);
+  const lo=pick(circleInt(ground,p.c,ce,p.k), prev?.lowerJoint??null, c=>c.y);
+  const le=pick(circleInt(ground,p.d,up,p.e), prev?.leftJoint??null, c=>c.x);
+  const kn=pick(circleInt(le,p.f,lo,p.g), prev?.kneeJoint??null, c=>c.x);
+  const ft=pick(circleInt(kn,p.h,lo,p.i), prev?.foot??null, c=>c.y);
+  return {ground,crankCenter:cc,crankEnd:ce,upperJoint:up,lowerJoint:lo,leftJoint:le,kneeJoint:kn,foot:ft};
+}
+const LINKS=[["ground","upperJoint"],["ground","lowerJoint"],["ground","leftJoint"],
+  ["crankCenter","crankEnd"],["crankEnd","upperJoint"],["crankEnd","lowerJoint"],
+  ["upperJoint","leftJoint"],["leftJoint","kneeJoint"],["lowerJoint","kneeJoint"],
+  ["lowerJoint","foot"],["kneeJoint","foot"]];
+
+function computeTrace(p,n=360){
+  const pts=[],poses=[],fails=[]; let prev=null;
+  for(let i=0;i<n;i++){
+    const ang=360*i/n;
+    try{ const pose=solvePose(p,ang,prev); prev=pose; poses.push(pose); pts.push(pose.foot); }
+    catch(e){ fails.push({angle:ang,reason:e.message}); }
+  }
+  return {pts,poses,fails,valid:fails.length===0&&pts.length===n};
+}
+function evaluate(pts){
+  if(pts.length<8) return {ok:false};
+  const ys=pts.map(p=>p.y), ymax=Math.max(...ys), ymin=Math.min(...ys), clr=ymax-ymin;
+  const tol=Math.min(Math.max(clr*0.12,2),15);
+  const st=pts.filter(p=>p.y>=ymax-tol), sx=st.map(p=>p.x), sy=st.map(p=>p.y);
+  const stride=sx.length?Math.max(...sx)-Math.min(...sx):0;
+  const flat=sy.length?Math.max(...sy)-Math.min(...sy):0;
+  const closure=dist(pts[0],pts[pts.length-1]);
+  return {ok:true,stride,flatness:flat,clearance:clr,closure,
+    stance:st.length/pts.length,groundY:ymax,minY:ymin,tol};
+}
+function scoreOf(m){
+  if(!m.ok) return 0;
+  return Math.min(m.stride/30,1)*45 + Math.max(0,1-m.flatness/8)*35
+    + Math.max(0,1-Math.abs(m.clearance-25)/40)*15 + Math.max(0,1-m.closure/5)*5;
+}
+
+/* ================= 状态与 UI ================= */
+const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,
+  trace:true,preset:"standard",foot:"point",pose:null,tr:null,metrics:null,lastTs:0};
+const $=id=>document.getElementById(id);
+const canvas=$("scene"), ctx=canvas.getContext("2d");
+
+function buildPresets(){
+  $("presets").innerHTML=Object.entries(PRESETS).map(([k,v])=>
+    `<button class="preset ${k==='standard'?'active':''}" data-preset="${k}">${v.name}<small>${v.desc}</small></button>`).join("");
+  $("presets").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+    state.preset=b.dataset.preset;
+    state.params={...PRESETS[state.preset].p};
+    $("presets").querySelectorAll("button").forEach(x=>x.classList.toggle("active",x===b));
+    syncSliders(); recompute();
+  });
+}
+function buildSliders(){
+  $("sliders").innerHTML=ORDER.map(k=>
+    `<div class="slider-row"><label>${k}</label><input type="range" data-k="${k}" min="${RANGES[k][0]}" max="${RANGES[k][1]}" step="0.1" value="${state.params[k]}"><span class="val" id="v_${k}">${state.params[k].toFixed(1)}</span></div>`).join("");
+  $("sliders").querySelectorAll("input").forEach(inp=>inp.oninput=()=>{
+    const k=inp.dataset.k; state.params[k]=parseFloat(inp.value);
+    $("v_"+k).textContent=state.params[k].toFixed(1);
+    // 手动改参数即脱离预设
+    $("presets").querySelectorAll("button").forEach(x=>x.classList.remove("active"));
+    recompute();
+  });
+}
+function syncSliders(){
+  ORDER.forEach(k=>{
+    const inp=$("sliders").querySelector(`input[data-k="${k}"]`);
+    if(inp){inp.value=state.params[k]; $("v_"+k).textContent=state.params[k].toFixed(1);}
+  });
+}
+function recompute(){
+  state.tr=computeTrace(state.params,360);
+  state.metrics=evaluate(state.tr.pts);
+  const m=state.metrics;
+  $("score").textContent=scoreOf(m).toFixed(1);
+  $("mStride").textContent=m.ok?m.stride.toFixed(2):"--";
+  $("mFlat").textContent=m.ok?m.flatness.toFixed(2):"--";
+  $("mClr").textContent=m.ok?m.clearance.toFixed(2):"--";
+  $("mClose").textContent=m.ok?m.closure.toFixed(3):"--";
+  $("mStance").textContent=m.ok?(m.stance*100).toFixed(1)+"%":"--";
+  $("mValid").textContent=state.tr.pts.length+" / 360";
+  const st=$("status");
+  if(!state.tr.valid){
+    st.className="status bad";
+    st.textContent=`⚠ ${state.tr.fails.length} 个曲柄角无装配解，首个失败 @ ${state.tr.fails[0].angle.toFixed(1)}°：${state.tr.fails[0].reason}`;
+    $("failMsg").className="status bad";
+    $("failMsg").textContent=`无解 ${state.tr.fails.length} 处 — 该组杆长不可用于整周运动`;
+  }else{
+    st.className="status ok";
+    st.textContent=`✓ 整周 360° 可装配 · 足端走出闭合平底轨迹 · 曲柄角 ${state.angle.toFixed(1)}°`;
+    $("failMsg").className="status";
+    $("failMsg").textContent="全部角度有实数解 ✓";
+  }
+}
+
+/* ================= 渲染 ================= */
+function draw(){
+  const W=canvas.width, H=canvas.height;
+  ctx.clearRect(0,0,W,H);
+  const tr=state.tr, m=state.metrics;
+  if(!m||!m.ok||tr.pts.length<2){ ctx.fillStyle="#8b949e"; ctx.font="14px sans-serif";
+    ctx.fillText("当前参数无有效轨迹",20,30); return; }
+  // 世界坐标 → 画布（y 向上为正，翻转）
+  const allPts=[];
+  tr.poses.forEach(pose=>Object.values(pose).forEach(pt=>allPts.push(pt)));
+  const xs=allPts.map(p=>p.x), ys=allPts.map(p=>p.y);
+  const minX=Math.min(...xs), maxX=Math.max(...xs), minY=Math.min(...ys), maxY=Math.max(...ys);
+  const pad=50, sx=(W-2*pad)/(maxX-minX||1), sy=(H-2*pad)/(maxY-minY||1);
+  const s=Math.min(sx,sy);
+  const ox=pad+(W-2*pad-(maxX-minX)*s)/2, oy=pad+(H-2*pad-(maxY-minY)*s)/2;
+  const T=p=>P(ox+(p.x-minX)*s, H-oy-(p.y-minY)*s);
+
+  // 地面线
+  const gy=T(P(0,m.groundY)).y;
+  ctx.strokeStyle="#334155"; ctx.lineWidth=2; ctx.setLineDash([6,5]);
+  ctx.beginPath(); ctx.moveTo(0,gy); ctx.lineTo(W,gy); ctx.stroke(); ctx.setLineDash([]);
+
+  // 足端全轨迹
+  if(state.trace){
+    ctx.strokeStyle="#f87171"; ctx.lineWidth=1.5; ctx.globalAlpha=.55;
+    ctx.beginPath(); tr.pts.forEach((p,i)=>{const q=T(p); i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y);});
+    ctx.closePath(); ctx.stroke(); ctx.globalAlpha=1;
+    // 接地平底段高亮
+    const tol=m.tol, stance=tr.pts.filter(p=>p.y>=m.groundY-tol);
+    if(stance.length>1){
+      ctx.strokeStyle="#68d391"; ctx.lineWidth=4;
+      ctx.beginPath(); stance.forEach((p,i)=>{const q=T(p); i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y);});
+      ctx.stroke();
+    }
+  }
+
+  // 当前姿态连杆
+  const pose=solvePose(state.params,state.angle,state.pose); state.pose=pose;
+  ctx.lineWidth=3;
+  LINKS.forEach(([a,b])=>{
+    const isCrank=(a==="crankCenter"&&b==="crankEnd");
+    ctx.strokeStyle=isCrank?"#f6ad55":"#4fd1c5";
+    ctx.beginPath(); const q0=T(pose[a]),q1=T(pose[b]);
+    ctx.moveTo(q0.x,q0.y); ctx.lineTo(q1.x,q1.y); ctx.stroke();
+  });
+  // 关节
+  Object.entries(pose).forEach(([name,pt])=>{
+    const q=T(pt), fixed=["ground","crankCenter"].includes(name);
+    ctx.fillStyle=fixed?"#e2e8f0":"#4fd1c5";
+    ctx.beginPath(); ctx.arc(q.x,q.y,fixed?5:4,0,Math.PI*2); ctx.fill();
+    if(name==="ground"||name==="crankCenter"||name==="foot"){
+      ctx.fillStyle="#e2e8f0"; ctx.font="11px monospace";
+      ctx.fillText(name==="foot"?"S":name==="ground"?"O2":"O4",q.x+8,q.y-8);
+    }
+  });
+  // 足端模块（可换零件）
+  const f=T(pose.foot), R=11;
+  ctx.fillStyle="#f87171"; ctx.strokeStyle="#fecaca"; ctx.lineWidth=2;
+  if(state.foot==="point"){ ctx.beginPath(); ctx.moveTo(f.x,f.y-R); ctx.lineTo(f.x+R*.7,f.y+R); ctx.lineTo(f.x-R*.7,f.y+R); ctx.closePath(); ctx.fill(); }
+  else if(state.foot==="flat"){ ctx.fillRect(f.x-R,f.y-4,2*R,8); ctx.strokeRect(f.x-R,f.y-4,2*R,8); }
+  else { ctx.beginPath(); ctx.arc(f.x,f.y,R,0,Math.PI*2); ctx.stroke(); ctx.beginPath(); ctx.arc(f.x,f.y,3,0,Math.PI*2); ctx.fill(); }
+}
+
+function loop(ts){
+  if(state.playing){
+    const dt=Math.min((ts-state.lastTs)/1000,0.05);
+    state.angle=(state.angle+state.speed*dt)%360;
+  }
+  state.lastTs=ts; draw();
+  if(state.playing){ const st=$("status"); if(state.tr.valid)
+    st.textContent=`✓ 整周 360° 可装配 · 足端走出闭合平底轨迹 · 曲柄角 ${state.angle.toFixed(1)}°`; }
+  requestAnimationFrame(loop);
+}
+
+/* ================= 事件 ================= */
+$("play").onclick=()=>{ state.playing=!state.playing; $("play").textContent=state.playing?"❚❚ 暂停":"▶ 播放";
+  $("play").classList.toggle("primary",!state.playing); };
+$("step").onclick=()=>{ state.angle=(state.angle+5)%360; if(!state.playing) draw(); };
+$("traceToggle").onclick=()=>{ state.trace=!state.trace; $("traceToggle").textContent=state.trace?"隐藏轨迹":"显示轨迹"; draw(); };
+$("speed").oninput=e=>{ state.speed=+e.target.value; $("speedVal").textContent=state.speed+"°/s"; };
+$("reset").onclick=()=>{ state.params={...PRESETS[state.preset]?.p||DEFAULT_PARAMS}; syncSliders(); recompute(); };
+$("footmodes").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  state.foot=b.dataset.foot;
+  $("footmodes").querySelectorAll("button").forEach(x=>x.classList.toggle("active",x===b));
+  $("footHint").textContent=FOOT_HINT[state.foot]; draw();
+});
+$("exportJson").onclick=()=>{
+  const data={preset:state.preset,foot:state.foot,params:state.params,metrics:state.metrics};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  a.download="jansen-leg-config.json"; a.click(); URL.revokeObjectURL(a.href);
+};
+window.addEventListener("resize",()=>{ canvas.width=canvas.clientWidth*devicePixelRatio;
+  canvas.height=canvas.clientHeight*devicePixelRatio; draw(); });
+
+/* ================= 启动 ================= */
+buildPresets(); buildSliders();
+$("footHint").textContent=FOOT_HINT.point;
+canvas.width=canvas.clientWidth*devicePixelRatio;
+canvas.height=canvas.clientHeight*devicePixelRatio;
+recompute();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
