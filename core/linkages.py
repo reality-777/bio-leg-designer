@@ -127,8 +127,8 @@ PRESETS: dict[str, dict] = {
     },
     "longstride": {
         "name": "长步幅腿",
-        "desc": "加长 h/i 小腿，步幅更大、平底略降",
-        "params": {**JANSEN_DEFAULTS, "h": 72.0, "i": 56.0, "g": 42.0, "f": 42.0},
+        "desc": "加长 h/i 小腿，步幅 73.8（+10%），平底仍平稳",
+        "params": {**JANSEN_DEFAULTS, "h": 70.0, "i": 60.0, "f": 44.0, "g": 38.0},
     },
     "highstep": {
         "name": "高越障腿",

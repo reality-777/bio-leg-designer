@@ -40,9 +40,10 @@ class TestLinkage(unittest.TestCase):
         self.assertTrue(r["valid"], f"默认参数整周有 {len(r['failures'])} 处无解")
         m = evaluate_trace(r)
         self.assertTrue(m["ok"])
-        self.assertGreater(m["stride"], 10)
+        self.assertGreater(m["stride"], 50, "真实步幅应为接地平底段的 x 跨度")
         self.assertLess(m["flatness"], 5)
         self.assertLess(m["closure_error"], 3)
+        self.assertAlmostEqual(m["ground_y"], min(p.y for p in r["points"]), places=2)
 
     def test_all_presets_feasible(self):
         for key, preset in PRESETS.items():

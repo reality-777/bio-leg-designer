@@ -14,7 +14,8 @@ from .linkages import trace
 def evaluate(points: list[Point]) -> dict:
     """给定足端轨迹点列，计算步幅/平底度/抬腿高度/闭合误差。
 
-    约定 y 向下为正（与画布一致）：y 越大越接近地面。
+    坐标约定：y 越小越靠下，足端轨迹的最低点 y_min 就是地面；
+    抬腿是足端向 y_max（更高处）运动。接地推进段是贴着 y_min 的那段平坦轨迹。
     """
     if len(points) < 8:
         return {"ok": False, "reason": "轨迹点不足"}
@@ -23,11 +24,11 @@ def evaluate(points: list[Point]) -> dict:
     ys = [p.y for p in points]
     y_max, y_min = max(ys), min(ys)
     clearance = y_max - y_min
-    # 接地容差取抬腿高度的 12%，对应足端轨迹底部真正「贴地滑行」的那一段。
-    # 太小会把平底段漏成几个点（步幅被严重低估），太大则会把抬腿段算进来。
+    # 接地容差取抬腿高度的 12%：贴着最低点 y_min 的那一段就是足端「贴地滑行」区。
+    # 太小会漏点，太大会把抬腿段算进来。Jansen 腿约有一半的采样点落在此区。
     tol = min(max(clearance * 0.12, 2.0), 15.0)
 
-    stance = [p for p in points if p.y >= y_max - tol]
+    stance = [p for p in points if p.y <= y_min + tol]
     stance_x = [p.x for p in stance]
     stride = max(stance_x) - min(stance_x) if stance_x else 0.0
     stance_ys = [p.y for p in stance]
@@ -41,7 +42,7 @@ def evaluate(points: list[Point]) -> dict:
         "clearance": round(clearance, 3),
         "closure_error": round(closure, 4),
         "stance_fraction": round(len(stance) / len(points), 3),
-        "ground_y": round(y_max, 3),
+        "ground_y": round(y_min, 3),
     }
 
 
@@ -67,7 +68,7 @@ def score(m: dict) -> float:
     """
     if not m.get("ok") or not m.get("valid"):
         return 0.0
-    stride_part = min(m["stride"] / 30.0, 1.0) * 45.0
+    stride_part = min(m["stride"] / 75.0, 1.0) * 45.0
     flat_part = max(0.0, 1.0 - m["flatness"] / 8.0) * 35.0
     clr_part = max(0.0, 1.0 - abs(m["clearance"] - 25.0) / 40.0) * 15.0
     close_part = max(0.0, 1.0 - m["closure_error"] / 5.0) * 5.0
