@@ -40,6 +40,13 @@
   .sw{width:12px;height:12px;border-radius:2px;display:inline-block;vertical-align:middle;margin-right:5px}
   details summary{cursor:pointer;color:var(--muted);font-size:12px}
   .loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-family:var(--mono);pointer-events:none}
+  .seg{display:flex;gap:5px;flex-wrap:wrap}.seg button{flex:1;min-width:56px;font-size:12px;padding:6px 4px}
+  .seg button.active{border-color:var(--accent);color:var(--accent)}
+  .swatches{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+  .swatch{width:24px;height:24px;border-radius:4px;border:2px solid transparent;cursor:pointer;padding:0}
+  .swatch.active{border-color:var(--accent)}
+  .delta.pos{color:var(--ok)}.delta.neg{color:var(--danger)}
+  select.tiny{font-size:12px;padding:6px 8px;width:100%}
   @media(max-width:1100px){.layout{grid-template-columns:1fr}}
 </style>
 <script type="importmap">
@@ -69,6 +76,15 @@
       <h2>③ 改杆长（参数化）</h2><div id="blockHint" class="block-hint"></div><div id="sliders"></div>
       <div class="controls" style="margin-top:12px"><button id="reset" class="warn">恢复当前腿型默认</button></div>
     </div>
+    <div class="card">
+      <h2>④ 换杆件（截面 / 材质）</h2>
+      <select id="linkSel" class="tiny"></select>
+      <div class="legend" style="margin-top:8px">截面形状</div>
+      <div class="seg" id="shapeSeg"></div>
+      <div class="legend" style="margin-top:8px">材质颜色</div>
+      <div class="swatches" id="colorSeg"></div>
+      <div class="controls" style="margin-top:10px"><button id="linkReset" class="warn">全部恢复默认杆件</button></div>
+    </div>
   </div>
   <div class="stage">
     <div class="controls">
@@ -76,6 +92,7 @@
       <button id="step">单步 +5°</button>
       <button id="traceToggle">隐藏轨迹</button>
       <button id="viewReset">重置视角</button>
+      <button id="ghostBtn">显示标准腿参照</button>
       <label style="color:var(--muted);font-size:12px">转速
         <input type="range" id="speed" min="5" max="180" value="60" style="width:100px;vertical-align:middle">
         <span id="speedVal" class="val">60°/s</span></label>
@@ -91,7 +108,8 @@
   </div>
   <div>
     <div class="card"><h2>综合评分</h2><div class="score-big" id="score">--</div>
-      <div style="color:var(--muted);font-size:11px">步幅45 + 平底35 + 抬腿15 + 闭合5</div></div>
+      <div style="color:var(--muted);font-size:11px">步幅45 + 平底35 + 抬腿15 + 闭合5</div>
+      <div class="legend" style="margin-top:8px">与标准腿相比：步幅 <span id="cmpStride" class="delta">--</span> · 抬腿 <span id="cmpClr" class="delta">--</span></div></div>
     <div class="card"><h2>轨迹指标</h2>
       <div class="metric"><span class="name">步幅 stride</span><span class="num" id="mStride">--</span></div>
       <div class="metric"><span class="name">平底起伏 flatness</span><span class="num" id="mFlat">--</span></div>
@@ -157,6 +175,11 @@ function evaluate(pts){if(pts.length<8)return{ok:false};
 function scoreOf(m){if(!m.ok)return 0;
   return Math.min(m.stride/75,1)*45+Math.max(0,1-m.flatness/8)*35+Math.max(0,1-Math.abs(m.clearance-25)/40)*15+Math.max(0,1-m.closure/5)*5;}
 
+const LINK_NAMES=["0 上摇杆(机架-上铰)","1 下摇杆(机架-下铰)","2 左摇杆(机架-左铰)","3 曲柄","4 上连杆(曲柄-上铰)","5 下连杆(曲柄-下铰)","6 横杆(上铰-左铰)","7 小腿A(左铰-膝)","8 小腿B(下铰-膝)","9 足杆A(下铰-足)","10 足杆B(膝-足)"];
+const SHAPES={round:"圆管",square:"方管",flat:"扁钢"};
+const LINK_COLORS={silver:0x9aa7b8,orange:0xf6ad55,blue:0x4a90d9,gold:0xd4a017,copper:0xb87333,carbon:0x3f4855,teal:0x4fd1c5};
+const STD=evaluate(computeTrace(DEFAULT_PARAMS,360).pts);const STD_SCORE=scoreOf(STD);
+
 /* ===== 3D 场景 ===== */
 const host=document.getElementById('view');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x0a0e14);
@@ -177,13 +200,27 @@ const matJoint=new THREE.MeshStandardMaterial({color:0xe2e8f0,metalness:0.3,roug
 const matFixed=new THREE.MeshStandardMaterial({color:0x4fd1c5,metalness:0.6,roughness:0.3,emissive:0x0d3b36});
 const matFoot=new THREE.MeshStandardMaterial({color:0xf87171,metalness:0.4,roughness:0.4});
 const DY=new THREE.Vector3(0,1,0);
-const linkMeshes=LINKS.map((_,i)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,1,12),i===3?matCrank:matLink);m.castShadow=true;scene.add(m);return m;});
+const linkMeshes=LINKS.map((_,i)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,1,12),(i===3?matCrank:matLink).clone());m.castShadow=true;scene.add(m);return m;});
+const linkStyles=LINKS.map((_,i)=>({shape:"round",color:i===3?"orange":"silver"}));
+function rebuildLink(i){const m=linkMeshes[i],st=linkStyles[i];
+  m.geometry.dispose();
+  m.geometry=st.shape==="square"?new THREE.BoxGeometry(4.6,1,4.6):st.shape==="flat"?new THREE.BoxGeometry(6,1,2.2):new THREE.CylinderGeometry(2.4,2.4,1,12);
+  m.material.color.setHex(LINK_COLORS[st.color]);}
 const jointMeshes={};JOINT_KEYS.forEach(k=>{const m=new THREE.Mesh(new THREE.SphereGeometry(k==='ground'||k==='crankCenter'?4.2:3.2,16,12),k==='ground'||k==='crankCenter'?matFixed:matJoint);m.castShadow=true;scene.add(m);jointMeshes[k]=m;});
 let footMesh=null;
 function rebuildFoot(mode){if(footMesh)scene.remove(footMesh);
   const g=mode==='point'?new THREE.ConeGeometry(5,11,16):mode==='flat'?new THREE.BoxGeometry(16,4,12):new THREE.CylinderGeometry(7,7,5,20);
   footMesh=new THREE.Mesh(g,matFoot);footMesh.castShadow=true;scene.add(footMesh);}
 rebuildFoot('point');
+
+const ghostMat=new THREE.MeshBasicMaterial({color:0xb794f4,transparent:true,opacity:0.30,depthWrite:false});
+const ghostRods=LINKS.map(()=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,1,8),ghostMat);m.visible=false;scene.add(m);return m;});
+const ghostJoints={};JOINT_KEYS.forEach(k=>{const m=new THREE.Mesh(new THREE.SphereGeometry(k==='ground'||k==='crankCenter'?5:4,12,8),ghostMat);m.visible=false;scene.add(m);ghostJoints[k]=m;});
+function updateGhost(){const p=solvePose(DEFAULT_PARAMS,state.angle,null);
+  LINKS.forEach(([a,b],i)=>setBar(ghostRods[i],p[a],p[b]));
+  JOINT_KEYS.forEach(k=>ghostJoints[k].position.copy(V(p[k])));}
+function setGhost(on){state.ghost=on;ghostRods.forEach(m=>m.visible=on);Object.values(ghostJoints).forEach(m=>m.visible=on);
+  $('ghostBtn').textContent=on?'隐藏标准腿参照':'显示标准腿参照';$('ghostBtn').classList.toggle('primary',on);}
 
 const groundMat=new THREE.MeshStandardMaterial({color:0x141b26,metalness:0.1,roughness:0.95});
 let groundPlane=null;const grid=new THREE.GridHelper(400,40,0x2b3444,0x1c2634);grid.position.y=0;scene.add(grid);
@@ -202,7 +239,7 @@ function updateTrace(tr,m){if(traceLine){scene.remove(traceLine);traceLine.geome
   if(stance.length>1){stanceLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(stance),new THREE.LineBasicMaterial({color:0x68d391}));scene.add(stanceLine);}}
 
 /* ===== 状态与 UI ===== */
-const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,preset:"standard",foot:"point",pose:null,tr:null,metrics:null,lastTs:0};
+const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,ghost:false,ghostDirty:true,linkSel:0,preset:"standard",foot:"point",pose:null,tr:null,metrics:null,lastTs:0};
 const $=id=>document.getElementById(id);
 function clampParam(k,target){
   const base=state.params[k];
@@ -243,12 +280,30 @@ function showBlock(inp,k,res,target){
 }
 function buildPresets(){$('presets').innerHTML=Object.entries(PRESETS).map(([k,v])=>`<button class="preset ${k==='standard'?'active':''}" data-preset="${k}">${v.name}<small>${v.desc}</small></button>`).join('');
   $('presets').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.preset=b.dataset.preset;state.params={...PRESETS[state.preset].p};
-    $('presets').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));$('blockHint').classList.remove('show');syncSliders();recompute();fitView();});}
+    $('presets').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));$('blockHint').classList.remove('show');syncSliders();recompute();if(state.preset!=="standard")setGhost(true);state.ghostDirty=true;});}
 function buildSliders(){$('sliders').innerHTML=ORDER.map(k=>`<div class="slider-row"><label>${k}</label><input type="range" data-k="${k}" min="${RANGES[k][0]}" max="${RANGES[k][1]}" step="0.1" value="${state.params[k]}"><span class="val" id="v_${k}">${state.params[k].toFixed(1)}</span></div>`).join('');
   $('sliders').querySelectorAll('input').forEach(inp=>inp.oninput=()=>{const k=inp.dataset.k,target=parseFloat(inp.value),res=clampParam(k,target);
     state.params[k]=res.value;inp.value=res.value;$('v_'+k).textContent=res.value.toFixed(1);showBlock(inp,k,res,target);
     $('presets').querySelectorAll('button').forEach(x=>x.classList.remove('active'));recompute();});}
 function syncSliders(){ORDER.forEach(k=>{const inp=$('sliders').querySelector(`input[data-k="${k}"]`);if(inp){inp.value=state.params[k];$('v_'+k).textContent=state.params[k].toFixed(1);}});}
+function buildLinkUI(){
+  $('linkSel').innerHTML=LINK_NAMES.map((n,i)=>`<option value="${i}">${n}</option>`).join('');
+  $('shapeSeg').innerHTML=Object.entries(SHAPES).map(([k,v])=>`<button data-shape="${k}">${v}</button>`).join('');
+  $('colorSeg').innerHTML=Object.entries(LINK_COLORS).map(([k,v])=>`<button class="swatch" data-color="${k}" style="background:#${v.toString(16).padStart(6,'0')}" title="${k}"></button>`).join('');
+  $('linkSel').onchange=e=>{state.linkSel=+e.target.value;syncLinkUI();};
+  $('shapeSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{linkStyles[state.linkSel].shape=b.dataset.shape;rebuildLink(state.linkSel);syncLinkUI();});
+  $('colorSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{linkStyles[state.linkSel].color=b.dataset.color;rebuildLink(state.linkSel);syncLinkUI();});
+  syncLinkUI();}
+function syncLinkUI(){const st=linkStyles[state.linkSel];
+  $('shapeSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.shape===st.shape));
+  $('colorSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.color===st.color));}
+function updateCompare(){const m=state.metrics;
+  if(!m.ok){$('cmpStride').textContent='--';$('cmpClr').textContent='--';$('cmpStride').className='delta';$('cmpClr').className='delta';return;}
+  const ds=(m.stride-STD.stride)/STD.stride*100,dc=(m.clearance-STD.clearance)/STD.clearance*100;
+  const f=x=>(x>=0?'+':'')+x.toFixed(1)+'%';
+  $('cmpStride').textContent=f(ds);$('cmpClr').textContent=f(dc);
+  $('cmpStride').className='delta '+(ds>0.05?'pos':ds<-0.05?'neg':'');
+  $('cmpClr').className='delta '+(dc>0.05?'pos':dc<-0.05?'neg':'');}
 function recompute(){
   state.tr=computeTrace(state.params,360);state.metrics=evaluate(state.tr.pts);const m=state.metrics;
   $('score').textContent=scoreOf(m).toFixed(1);
@@ -261,7 +316,7 @@ function recompute(){
   else{st.className='status ok';st.textContent=`✓ 整周 360° 可装配 · 曲柄角 ${state.angle.toFixed(1)}°`;
     $('failMsg').className='status';$('failMsg').textContent='全部角度有实数解 ✓';}
   if(m.ok){updateGround(m.groundY);updateTrace(state.tr,m);}
-  state.pose=null;}
+  updateCompare();state.pose=null;}
 function updatePose(){const pose=solvePose(state.params,state.angle,state.pose);state.pose=pose;
   LINKS.forEach(([a,b],i)=>setBar(linkMeshes[i],pose[a],pose[b]));
   JOINT_KEYS.forEach(k=>jointMeshes[k].position.copy(V(pose[k])));footMesh.position.copy(V(pose.foot));}
@@ -274,7 +329,7 @@ function fitView(){const m=state.metrics;if(!m.ok)return;
   camera.lookAt(m.stride*0.35,cy,0);controls.update();}
 function resize(){const w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}
 function loop(ts){if(state.playing){const dt=Math.min((ts-state.lastTs)/1000,0.05);state.angle=(state.angle+state.speed*dt)%360;}
-  state.lastTs=ts;updatePose();controls.update();renderer.render(scene,camera);
+  state.lastTs=ts;updatePose();if(state.ghost)updateGhost();controls.update();renderer.render(scene,camera);
   if(state.playing&&state.tr.valid)$('status').textContent=`✓ 整周 360° 可装配 · 曲柄角 ${state.angle.toFixed(1)}°`;
   requestAnimationFrame(loop);}
 
@@ -285,15 +340,17 @@ $('traceToggle').onclick=()=>{state.trace=!state.trace;$('traceToggle').textCont
 $('speed').oninput=e=>{state.speed=+e.target.value;$('speedVal').textContent=state.speed+'°/s';};
 $('reset').onclick=()=>{state.params={...PRESETS[state.preset]?.p||DEFAULT_PARAMS};$('blockHint').classList.remove('show');syncSliders();recompute();fitView();};
 $('viewReset').onclick=fitView;
+$('ghostBtn').onclick=()=>setGhost(!state.ghost);
+$('linkReset').onclick=()=>{LINKS.forEach((_,i)=>{linkStyles[i]={shape:"round",color:i===3?"orange":"silver"};rebuildLink(i);});syncLinkUI();};
 $('footmodes').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.foot=b.dataset.foot;
   $('footmodes').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));
   $('footHint').textContent=FOOT_HINT[state.foot];rebuildFoot(state.foot);});
-$('exportJson').onclick=()=>{const data={preset:state.preset,foot:state.foot,params:state.params,metrics:state.metrics};
+$('exportJson').onclick=()=>{const data={preset:state.preset,foot:state.foot,params:state.params,metrics:state.metrics,linkStyles:linkStyles};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download="jansen-leg-config.json";a.click();URL.revokeObjectURL(a.href);};
 window.addEventListener('resize',resize);
 
-buildPresets();buildSliders();$('footHint').textContent=FOOT_HINT.point;
+buildPresets();buildSliders();buildLinkUI();$('footHint').textContent=FOOT_HINT.point;
 recompute();resize();fitView();$('loading').remove();requestAnimationFrame(loop);
 </script>
 </body>
