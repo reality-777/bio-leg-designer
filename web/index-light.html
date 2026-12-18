@@ -86,15 +86,15 @@
       <div class="controls" style="margin-top:10px"><button id="linkReset" class="warn">全部恢复默认杆件</button></div>
     </div>
     <div class="card">
-      <h2>⑤ 模拟外壳（整机封装）</h2>
+      <h2>⑤ 仿生外壳（线框物种）</h2>
       <div class="seg" id="shellSeg"></div>
       <div class="legend" style="margin-top:8px" id="shellHint"></div>
-      <div class="legend" style="margin-top:8px">外壳颜色</div>
+      <div class="legend" style="margin-top:8px">线条颜色</div>
       <div class="swatches" id="shellColors"></div>
-      <div class="controls" style="margin-top:12px"><label style="color:var(--muted);font-size:12px">透明度
-        <input type="range" id="shellAlpha" min="10" max="90" value="30" style="width:120px;vertical-align:middle">
-        <span id="shellAlphaVal" class="val">30%</span></label></div>
-      <div class="legend">透明度越低，越能看清壳内机构的真实运动。</div>
+      <div class="controls" style="margin-top:12px"><label style="color:var(--muted);font-size:12px">线条亮度
+        <input type="range" id="shellAlpha" min="45" max="100" value="78" style="width:120px;vertical-align:middle">
+        <span id="shellAlphaVal" class="val">78%</span></label></div>
+      <div class="legend">线条勾勒的仿生生物，静态机身不随曲柄转动；腿从腹部挂架伸出。</div>
     </div>
   </div>
   <div class="stage">
@@ -189,9 +189,9 @@ function scoreOf(m){if(!m.ok)return 0;
 const LINK_NAMES=["0 上摇杆(机架-上铰)","1 下摇杆(机架-下铰)","2 左摇杆(机架-左铰)","3 曲柄","4 上连杆(曲柄-上铰)","5 下连杆(曲柄-下铰)","6 横杆(上铰-左铰)","7 小腿A(左铰-膝)","8 小腿B(下铰-膝)","9 足杆A(下铰-足)","10 足杆B(膝-足)"];
 const SHAPES={round:"圆管",square:"方管",flat:"扁钢"};
 const LINK_COLORS={silver:0x9aa7b8,orange:0xf6ad55,blue:0x4a90d9,gold:0xd4a017,copper:0xb87333,carbon:0x3f4855,teal:0x4fd1c5};
-const SHELLS={none:{name:"无外壳",desc:"纯机构"},canopy:{name:"透明展示罩",desc:"半透明罩透视内部"},chassis:{name:"机身骨架",desc:"横梁+电机座"},creature:{name:"仿生躯壳",desc:"流线型步行兽"}};
-const SHELL_COLORS={silver:0xb8c2cc,blue:0x2b5d8a,teal:0x3aa89b,copper:0xb87333,carbon:0x3f4855,orange:0xe4572e};
-const SHELL_HINT={none:"裸机构模式：所有连杆、关节与轨迹完全可见。",canopy:"半透明展示罩包住整机，可调透明度观察壳内曲柄与腿的真实运动。",chassis:"机身骨架为静态机架：横梁连接固定铰点，环座包住曲柄，腿在机架下运动。",creature:"仿生躯壳包住上半身，腿从腹部伸出——模拟 Strandbeest 步行兽的机身。"};
+const SHELLS={none:{name:"无外壳",desc:"纯机构"},beetle:{name:"仿生甲虫",desc:"圆胖分节·短触角"},mantis:{name:"仿生螳螂",desc:"细长分节·长触角"},strand:{name:"仿生海滩兽",desc:"背脊帆·尖尾"}};
+const SHELL_COLORS={silver:0xe8eef5,teal:0x3ddad0,copper:0xffa04a,lime:0x9be870,pink:0xff6fa5,violet:0xb388ff};
+const SHELL_HINT={none:"裸机构模式：所有连杆、关节与轨迹完全可见。",beetle:"线框甲虫：圆胖分节躯干 + 头 + 复眼 + 短触角，腿从腹部挂架伸出。",mantis:"线框螳螂：细长多节躯干 + 长触角 + 小头，形态轻盈。",strand:"线框海滩兽：分节躯干 + 背脊帆 + 尖尾，致敬 Theo Jansen 的步行兽。"};
 const STD=evaluate(computeTrace(DEFAULT_PARAMS,360).pts);const STD_SCORE=scoreOf(STD);
 
 /* ===== 3D 场景 ===== */
@@ -252,34 +252,45 @@ function updateTrace(tr,m){if(traceLine){scene.remove(traceLine);traceLine.geome
   const stance=tr.pts.filter(p=>p.y<=m.groundY+m.tol).map(p=>V(p));
   if(stance.length>1){stanceLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(stance),new THREE.LineBasicMaterial({color:0x059669}));scene.add(stanceLine);}}
 
-/* ===== 模拟外壳：静态机身/罩壳，不随曲柄转动，尺寸随参数自适应 ===== */
+/* ===== 仿生外壳：线条勾勒的仿生生物（静态机身，尺寸随参数自适应） ===== */
 const shellGroup=new THREE.Group();scene.add(shellGroup);
 function clearShell(){[...shellGroup.children].forEach(c=>{shellGroup.remove(c);if(c.geometry)c.geometry.dispose();if(c.material)c.material.dispose();});}
-function shellMat(hex,alpha,solid){return new THREE.MeshStandardMaterial({color:hex,transparent:!solid,opacity:solid?1:alpha,metalness:solid?0.7:0.35,roughness:0.35,side:THREE.DoubleSide,depthWrite:solid});}
-function addShell(geo,hex,alpha,solid,edge){const m=new THREE.Mesh(geo,shellMat(hex,alpha,solid));m.castShadow=solid;m.receiveShadow=solid;shellGroup.add(m);
-  if(edge&&!solid){const e=new THREE.LineSegments(new THREE.EdgesGeometry(geo),new THREE.LineBasicMaterial({color:hex,transparent:true,opacity:Math.min(0.95,alpha+0.45)}));m.add(e);}
-  return m;}
+function wfLine(pts,hex,op){return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:hex,transparent:true,opacity:op}));}
+function wfRing(cx,cy,cz,rz,ry,hex,op,n=22){const pts=[];for(let i=0;i<=n;i++){const a=i/n*Math.PI*2;pts.push(new THREE.Vector3(cx,cy+ry*Math.cos(a),cz+rz*Math.sin(a)));}return wfLine(pts,hex,op);}
+function wfEllipseXY(cx,cy,cz,rx,ry,hex,op,n=18){const pts=[];for(let i=0;i<=n;i++){const a=i/n*Math.PI*2;pts.push(new THREE.Vector3(cx+rx*Math.cos(a),cy+ry*Math.sin(a),cz));}return wfLine(pts,hex,op);}
+function buildCreature(kind,hex,op){
+  const p=state.params,m=state.metrics;
+  const cfg={beetle:{n:7,fat:1.0,ant:0.5,head:0.6,spine:false},
+             mantis:{n:11,fat:0.52,ant:1.8,head:0.5,spine:false},
+             strand:{n:9,fat:0.82,ant:0,head:0.42,spine:true}}[kind];
+  const BL=112+m.stride*0.55+p.a*0.55, bx=p.a*0.85, by=p.l*0.45+40;
+  const BR=(10+Math.abs(m.groundY)*0.5)*cfg.fat;
+  const x0=bx-BL/2, x1=bx+BL/2, N=cfg.n, RINGS=[];
+  for(let i=0;i<N;i++){const t=i/(N-1),x=x0+BL*t,r=BR*(0.35+0.65*Math.pow(Math.sin(Math.PI*t),0.7));
+    RINGS.push({x,r});shellGroup.add(wfRing(x,by,0,r*0.82,r,hex,op));}
+  const A=12;
+  for(let k=0;k<A;k++){const a=k/A*Math.PI*2,pts=RINGS.map(o=>new THREE.Vector3(o.x,by+o.r*Math.cos(a),o.r*0.82*Math.sin(a)));shellGroup.add(wfLine(pts,hex,op*0.78));}
+  if(cfg.spine){const pts=RINGS.map(o=>new THREE.Vector3(o.x,by+o.r+9,0));shellGroup.add(wfLine(pts,hex,op));
+    for(const o of RINGS)shellGroup.add(wfLine([new THREE.Vector3(o.x,by+o.r,0),new THREE.Vector3(o.x,by+o.r+9,0)],hex,op*0.6));}
+  const hr=BR*cfg.head, hx=x1+hr*0.55;
+  for(let j=0;j<3;j++){const rx=hr*(1-j*0.26);shellGroup.add(wfRing(hx+j*hr*0.22,by,0,rx*0.9,rx,hex,op));}
+  shellGroup.add(wfEllipseXY(hx+hr*0.34,by+hr*0.34,-hr*0.5,hr*0.22,hr*0.22,hex,op));
+  shellGroup.add(wfEllipseXY(hx+hr*0.34,by+hr*0.34, hr*0.5,hr*0.22,hr*0.22,hex,op));
+  if(cfg.ant>0){for(const s of [-1,1]){const pts=[];for(let i=0;i<=12;i++){const t=i/12;
+    pts.push(new THREE.Vector3(hx+hr*0.6+cfg.ant*BR*t*0.9,by+hr*0.5+cfg.ant*BR*Math.sin(t*Math.PI*0.6)*0.7,s*hr*(0.5+t*0.8)));}
+    shellGroup.add(wfLine(pts,hex,op*0.85));}}
+  const anchors=[new THREE.Vector3(0,0,0),new THREE.Vector3(p.a,p.l,0)];
+  for(const an of anchors){const top=by-BR*0.72;
+    shellGroup.add(wfLine([new THREE.Vector3(an.x,top,-12),new THREE.Vector3(an.x,an.y,0),new THREE.Vector3(an.x,top,12)],hex,op*0.5));}
+  shellGroup.add(wfLine([new THREE.Vector3(x0,by,0),new THREE.Vector3(x0-24,by+7,0)],hex,op*0.8));
+}
 function rebuildShell(){clearShell();const t=state.shell;if(t==='none'||!state.metrics?.ok)return;
-  const hex=SHELL_COLORS[state.shellColor],alpha=state.shellAlpha,p=state.params,m=state.metrics,cc=P(p.a,p.l);
-  if(t==='canopy'){
-    const w=Math.max(130,m.stride+80),h=Math.abs(m.groundY)+55,cx=m.stride*0.35,cy=m.groundY/2+8;
-    addShell(new THREE.BoxGeometry(w,h,76),hex,alpha,false,true).position.set(cx,cy,0);
-    addShell(new THREE.BoxGeometry(w+12,5,88),hex,alpha,false,false).position.set(cx,m.groundY-7,0);
-  }else if(t==='chassis'){
-    addShell(new THREE.BoxGeometry(p.a+56,10,18),hex,alpha,true,false).position.set(p.a/2-6,p.l*0.5,0);
-    addShell(new THREE.TorusGeometry(p.m+7,2.6,8,32),hex,alpha,true,false).position.set(cc.x,cc.y,0);
-    const mount=addShell(new THREE.CylinderGeometry(8,8,24,16),hex,alpha,true,false);mount.rotation.x=Math.PI/2;mount.position.set(0,0,0);
-    addShell(new THREE.BoxGeometry(28,14,24),hex,alpha,true,false).position.set(cc.x,p.l+18,0);
-  }else if(t==='creature'){
-    const w=Math.max(120,p.a+70),cx=p.a*0.35,cy=p.l*0.4+22;
-    const body=addShell(new THREE.SphereGeometry(1,24,16),hex,alpha,false,false);body.scale.set(w/2,28,34);body.position.set(cx,cy+14,0);
-    const head=addShell(new THREE.SphereGeometry(1,16,12),hex,alpha,false,false);head.scale.set(20,17,22);head.position.set(cx+w*0.46,cy+8,0);
-    addShell(new THREE.BoxGeometry(w,6,44),hex,alpha,true,false).position.set(cx,cy-12,0);
-  }
+  const hex=SHELL_COLORS[state.shellColor],op=Math.min(1,Math.max(0.45,state.shellAlpha+0.12));
+  buildCreature(t,hex,op);
 }
 
 /* ===== 状态与 UI ===== */
-const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,ghost:false,ghostDirty:true,linkSel:0,preset:"standard",foot:"point",shell:"none",shellColor:"silver",shellAlpha:0.3,pose:null,tr:null,metrics:null,lastTs:0};
+const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,ghost:false,ghostDirty:true,linkSel:0,preset:"standard",foot:"point",shell:"beetle",shellColor:"teal",shellAlpha:0.78,pose:null,tr:null,metrics:null,lastTs:0};
 const $=id=>document.getElementById(id);
 function clampParam(k,target){
   const base=state.params[k];
@@ -338,9 +349,9 @@ function syncLinkUI(){const st=linkStyles[state.linkSel];
   $('shapeSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.shape===st.shape));
   $('colorSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.color===st.color));}
 function buildShellUI(){
-  $('shellSeg').innerHTML=Object.entries(SHELLS).map(([k,v])=>`<button data-shell="${k}" class="${k==='none'?'active':''}">${v.name}</button>`).join('');
-  $('shellColors').innerHTML=Object.entries(SHELL_COLORS).map(([k,v])=>`<button class="swatch ${k==='silver'?'active':''}" data-shellcolor="${k}" style="background:#${v.toString(16).padStart(6,'0')}" title="${k}"></button>`).join('');
-  $('shellHint').textContent=SHELL_HINT.none;
+  $('shellSeg').innerHTML=Object.entries(SHELLS).map(([k,v])=>`<button data-shell="${k}" class="${k==='beetle'?'active':''}">${v.name}</button>`).join('');
+  $('shellColors').innerHTML=Object.entries(SHELL_COLORS).map(([k,v])=>`<button class="swatch ${k==='teal'?'active':''}" data-shellcolor="${k}" style="background:#${v.toString(16).padStart(6,'0')}" title="${k}"></button>`).join('');
+  $('shellHint').textContent=SHELL_HINT[state.shell];
   $('shellSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.shell=b.dataset.shell;
     $('shellSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));
     $('shellHint').textContent=SHELL_HINT[state.shell];rebuildShell();fitView();});
