@@ -271,27 +271,36 @@ function buildCreature(kind,hex,alpha){
              strand:{n:9,fat:0.82,ant:0,head:0.44,spine:true}}[kind];
   const BL=112+m.stride*0.55+p.a*0.55, bx=p.a*0.85, by=p.l*0.45+40;
   const BR=(10+Math.abs(m.groundY)*0.5)*cfg.fat;
+  // 深度分层：机构在 z=0 平面运动，机身整体后移到机构之后，椭球前表面与机构留出净空，避免穿模。
+  const zBody=-(BR*0.85+26);
   const x0=bx-BL/2, x1=bx+BL/2, N=cfg.n, RINGS=[];
   const sph=new THREE.SphereGeometry(1,20,14);
   for(let i=0;i<N;i++){const t=i/(N-1),x=x0+BL*t,r=BR*(0.35+0.65*Math.pow(Math.sin(Math.PI*t),0.7));
     const cc=new THREE.Color(hex);if(i%2)cc.multiplyScalar(0.82);
-    RINGS.push({x,r});addBio(sph.clone(),cc.getHex(),alpha,x,by,0,BL/N*0.92,r,r*0.85,false);}
-  if(cfg.spine){for(const o of RINGS)addBio(new THREE.ConeGeometry(1,1,6),hex,alpha,o.x,by+o.r+7,0,4,14,7,false);}
+    RINGS.push({x,r});addBio(sph.clone(),cc.getHex(),alpha,x,by,zBody,BL/N*0.92,r,r*0.85,false);}
+  if(cfg.spine){for(const o of RINGS)addBio(new THREE.ConeGeometry(1,1,6),hex,alpha,o.x,by+o.r+7,zBody,4,14,7,false);}
   const hr=BR*cfg.head, hx=x1+hr*0.55;
-  addBio(sph.clone(),hex,alpha,hx,by,0,hr*1.15,hr,hr*0.95,false);
+  addBio(sph.clone(),hex,alpha,hx,by,zBody,hr*1.15,hr,hr*0.95,false);
   for(const s of [-1,1]){
-    const eye=addBio(sph.clone(),0x14202e,1,hx+hr*0.5,by+hr*0.45,s*hr*0.82,hr*0.3,hr*0.3,hr*0.28,true);
+    const eye=addBio(sph.clone(),0x14202e,1,hx+hr*0.5,by+hr*0.45,zBody+s*hr*0.82,hr*0.3,hr*0.3,hr*0.28,true);
     eye.material.emissive=new THREE.Color(0x18324a);eye.material.emissiveIntensity=0.7;
-    addBio(sph.clone(),0xffffff,1,hx+hr*0.58,by+hr*0.52,s*hr*0.9,hr*0.1,hr*0.1,hr*0.09,true);}
+    addBio(sph.clone(),0xffffff,1,hx+hr*0.58,by+hr*0.52,zBody+s*hr*0.9,hr*0.1,hr*0.1,hr*0.09,true);}
   if(cfg.ant>0){for(const s of [-1,1]){
-    let prev=new THREE.Vector3(hx+hr*0.8,by+hr*0.75,s*hr*0.55);
+    let prev=new THREE.Vector3(hx+hr*0.8,by+hr*0.75,zBody+s*hr*0.55);
     for(let i=1;i<=6;i++){const t=i/6;
-      const nxt=new THREE.Vector3(hx+hr*0.8+cfg.ant*BR*t*0.95,by+hr*0.75+cfg.ant*BR*Math.sin(t*Math.PI*0.6)*0.75,s*hr*(0.55+t*0.55));
+      const nxt=new THREE.Vector3(hx+hr*0.8+cfg.ant*BR*t*0.95,by+hr*0.75+cfg.ant*BR*Math.sin(t*Math.PI*0.6)*0.75,zBody+s*hr*(0.55+t*0.55));
       addRod(prev,nxt,hr*0.06*(1-t*0.4),hex,alpha);prev=nxt;}}}
-  for(const an of [[0,0],[p.a,p.l]]){const top=by-BR*0.68;
-    addRod(new THREE.Vector3(an[0],top,-10),new THREE.Vector3(an[0],an[1],0),1.6,hex,alpha);
-    addRod(new THREE.Vector3(an[0],top,10),new THREE.Vector3(an[0],an[1],0),1.6,hex,alpha);}
-  const tail=addBio(new THREE.ConeGeometry(1,1,10),hex,alpha,x0-13,by+3,0,BR*0.35,26,BR*0.3,false);
+  // 髋关节支架：从机身腹面跨接到 z=0 机构的两个固定铰点，腿由腹侧伸出而非埋在身体里。
+  const hipY=by-BR*0.55;
+  for(const an of [[0,0],[p.a,p.l]]){
+    for(const s of [-1,1]){
+      addRod(new THREE.Vector3(an[0]+s*7,hipY,zBody+s*BR*0.28),
+             new THREE.Vector3(an[0],an[1],0),3.0,hex,Math.max(alpha,0.92));
+    }
+    // 髋关节球：明确机身与腿根的连接点
+    addBio(sph.clone(),hex,Math.max(alpha,0.92),an[0],an[1],0,4.5,4.5,4.5,true);
+  }
+  const tail=addBio(new THREE.ConeGeometry(1,1,10),hex,alpha,x0-13,by+3,zBody,BR*0.35,26,BR*0.3,false);
   tail.rotation.z=Math.PI/2;
 }
 function rebuildShell(){clearShell();const t=state.shell;if(!state.shellOn||t==='none'||!state.metrics?.ok)return;
