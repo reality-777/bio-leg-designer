@@ -85,6 +85,17 @@
       <div class="swatches" id="colorSeg"></div>
       <div class="controls" style="margin-top:10px"><button id="linkReset" class="warn">全部恢复默认杆件</button></div>
     </div>
+    <div class="card">
+      <h2>⑤ 模拟外壳（整机封装）</h2>
+      <div class="seg" id="shellSeg"></div>
+      <div class="legend" style="margin-top:8px" id="shellHint"></div>
+      <div class="legend" style="margin-top:8px">外壳颜色</div>
+      <div class="swatches" id="shellColors"></div>
+      <div class="controls" style="margin-top:12px"><label style="color:var(--muted);font-size:12px">透明度
+        <input type="range" id="shellAlpha" min="10" max="90" value="30" style="width:120px;vertical-align:middle">
+        <span id="shellAlphaVal" class="val">30%</span></label></div>
+      <div class="legend">透明度越低，越能看清壳内机构的真实运动。</div>
+    </div>
   </div>
   <div class="stage">
     <div class="controls">
@@ -178,6 +189,9 @@ function scoreOf(m){if(!m.ok)return 0;
 const LINK_NAMES=["0 上摇杆(机架-上铰)","1 下摇杆(机架-下铰)","2 左摇杆(机架-左铰)","3 曲柄","4 上连杆(曲柄-上铰)","5 下连杆(曲柄-下铰)","6 横杆(上铰-左铰)","7 小腿A(左铰-膝)","8 小腿B(下铰-膝)","9 足杆A(下铰-足)","10 足杆B(膝-足)"];
 const SHAPES={round:"圆管",square:"方管",flat:"扁钢"};
 const LINK_COLORS={silver:0x9aa7b8,orange:0xf6ad55,blue:0x4a90d9,gold:0xd4a017,copper:0xb87333,carbon:0x3f4855,teal:0x4fd1c5};
+const SHELLS={none:{name:"无外壳",desc:"纯机构"},canopy:{name:"透明展示罩",desc:"半透明罩透视内部"},chassis:{name:"机身骨架",desc:"横梁+电机座"},creature:{name:"仿生躯壳",desc:"流线型步行兽"}};
+const SHELL_COLORS={silver:0xb8c2cc,blue:0x2b5d8a,teal:0x3aa89b,copper:0xb87333,carbon:0x3f4855,orange:0xe4572e};
+const SHELL_HINT={none:"裸机构模式：所有连杆、关节与轨迹完全可见。",canopy:"半透明展示罩包住整机，可调透明度观察壳内曲柄与腿的真实运动。",chassis:"机身骨架为静态机架：横梁连接固定铰点，环座包住曲柄，腿在机架下运动。",creature:"仿生躯壳包住上半身，腿从腹部伸出——模拟 Strandbeest 步行兽的机身。"};
 const STD=evaluate(computeTrace(DEFAULT_PARAMS,360).pts);const STD_SCORE=scoreOf(STD);
 
 /* ===== 3D 场景 ===== */
@@ -238,8 +252,34 @@ function updateTrace(tr,m){if(traceLine){scene.remove(traceLine);traceLine.geome
   const stance=tr.pts.filter(p=>p.y<=m.groundY+m.tol).map(p=>V(p));
   if(stance.length>1){stanceLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(stance),new THREE.LineBasicMaterial({color:0x68d391}));scene.add(stanceLine);}}
 
+/* ===== 模拟外壳：静态机身/罩壳，不随曲柄转动，尺寸随参数自适应 ===== */
+const shellGroup=new THREE.Group();scene.add(shellGroup);
+function clearShell(){[...shellGroup.children].forEach(c=>{shellGroup.remove(c);if(c.geometry)c.geometry.dispose();if(c.material)c.material.dispose();});}
+function shellMat(hex,alpha,solid){return new THREE.MeshStandardMaterial({color:hex,transparent:!solid,opacity:solid?1:alpha,metalness:solid?0.7:0.35,roughness:0.35,side:THREE.DoubleSide,depthWrite:solid});}
+function addShell(geo,hex,alpha,solid,edge){const m=new THREE.Mesh(geo,shellMat(hex,alpha,solid));m.castShadow=solid;m.receiveShadow=solid;shellGroup.add(m);
+  if(edge&&!solid){const e=new THREE.LineSegments(new THREE.EdgesGeometry(geo),new THREE.LineBasicMaterial({color:hex,transparent:true,opacity:Math.min(0.95,alpha+0.45)}));m.add(e);}
+  return m;}
+function rebuildShell(){clearShell();const t=state.shell;if(t==='none'||!state.metrics?.ok)return;
+  const hex=SHELL_COLORS[state.shellColor],alpha=state.shellAlpha,p=state.params,m=state.metrics,cc=P(p.a,p.l);
+  if(t==='canopy'){
+    const w=Math.max(130,m.stride+80),h=Math.abs(m.groundY)+55,cx=m.stride*0.35,cy=m.groundY/2+8;
+    addShell(new THREE.BoxGeometry(w,h,76),hex,alpha,false,true).position.set(cx,cy,0);
+    addShell(new THREE.BoxGeometry(w+12,5,88),hex,alpha,false,false).position.set(cx,m.groundY-7,0);
+  }else if(t==='chassis'){
+    addShell(new THREE.BoxGeometry(p.a+56,10,18),hex,alpha,true,false).position.set(p.a/2-6,p.l*0.5,0);
+    addShell(new THREE.TorusGeometry(p.m+7,2.6,8,32),hex,alpha,true,false).position.set(cc.x,cc.y,0);
+    const mount=addShell(new THREE.CylinderGeometry(8,8,24,16),hex,alpha,true,false);mount.rotation.x=Math.PI/2;mount.position.set(0,0,0);
+    addShell(new THREE.BoxGeometry(28,14,24),hex,alpha,true,false).position.set(cc.x,p.l+18,0);
+  }else if(t==='creature'){
+    const w=Math.max(120,p.a+70),cx=p.a*0.35,cy=p.l*0.4+22;
+    const body=addShell(new THREE.SphereGeometry(1,24,16),hex,alpha,false,false);body.scale.set(w/2,28,34);body.position.set(cx,cy+14,0);
+    const head=addShell(new THREE.SphereGeometry(1,16,12),hex,alpha,false,false);head.scale.set(20,17,22);head.position.set(cx+w*0.46,cy+8,0);
+    addShell(new THREE.BoxGeometry(w,6,44),hex,alpha,true,false).position.set(cx,cy-12,0);
+  }
+}
+
 /* ===== 状态与 UI ===== */
-const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,ghost:false,ghostDirty:true,linkSel:0,preset:"standard",foot:"point",pose:null,tr:null,metrics:null,lastTs:0};
+const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,ghost:false,ghostDirty:true,linkSel:0,preset:"standard",foot:"point",shell:"none",shellColor:"silver",shellAlpha:0.3,pose:null,tr:null,metrics:null,lastTs:0};
 const $=id=>document.getElementById(id);
 function clampParam(k,target){
   const base=state.params[k];
@@ -297,6 +337,17 @@ function buildLinkUI(){
 function syncLinkUI(){const st=linkStyles[state.linkSel];
   $('shapeSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.shape===st.shape));
   $('colorSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.color===st.color));}
+function buildShellUI(){
+  $('shellSeg').innerHTML=Object.entries(SHELLS).map(([k,v])=>`<button data-shell="${k}" class="${k==='none'?'active':''}">${v.name}</button>`).join('');
+  $('shellColors').innerHTML=Object.entries(SHELL_COLORS).map(([k,v])=>`<button class="swatch ${k==='silver'?'active':''}" data-shellcolor="${k}" style="background:#${v.toString(16).padStart(6,'0')}" title="${k}"></button>`).join('');
+  $('shellHint').textContent=SHELL_HINT.none;
+  $('shellSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.shell=b.dataset.shell;
+    $('shellSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));
+    $('shellHint').textContent=SHELL_HINT[state.shell];rebuildShell();fitView();});
+  $('shellColors').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.shellColor=b.dataset.shellcolor;
+    $('shellColors').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));rebuildShell();});
+  $('shellAlpha').oninput=e=>{state.shellAlpha=+e.target.value/100;$('shellAlphaVal').textContent=e.target.value+'%';rebuildShell();};
+}
 function updateCompare(){const m=state.metrics;
   if(!m.ok){$('cmpStride').textContent='--';$('cmpClr').textContent='--';$('cmpStride').className='delta';$('cmpClr').className='delta';return;}
   const ds=(m.stride-STD.stride)/STD.stride*100,dc=(m.clearance-STD.clearance)/STD.clearance*100;
@@ -316,14 +367,16 @@ function recompute(){
   else{st.className='status ok';st.textContent=`✓ 整周 360° 可装配 · 曲柄角 ${state.angle.toFixed(1)}°`;
     $('failMsg').className='status';$('failMsg').textContent='全部角度有实数解 ✓';}
   if(m.ok){updateGround(m.groundY);updateTrace(state.tr,m);}
+  rebuildShell();
   updateCompare();state.pose=null;}
 function updatePose(){const pose=solvePose(state.params,state.angle,state.pose);state.pose=pose;
   LINKS.forEach(([a,b],i)=>setBar(linkMeshes[i],pose[a],pose[b]));
   JOINT_KEYS.forEach(k=>jointMeshes[k].position.copy(V(pose[k])));footMesh.position.copy(V(pose.foot));}
 function fitView(){const m=state.metrics;if(!m.ok)return;
   // 机构的固定铰点在 y=0、地面在 y=groundY（负值），取两者中点为观察中心。
-  const cy=(0+m.groundY)/2;
-  const span=Math.max(120,Math.abs(m.groundY)*2.2);
+  const shelled=state.shell!=='none';
+  const cy=(0+m.groundY)/2+(shelled?18:0);
+  const span=Math.max(120,Math.abs(m.groundY)*2.2)*(shelled?1.25:1);
   controls.target.set(m.stride*0.35,cy,0);
   camera.position.set(span*0.35,cy+span*0.28,span*1.15);
   camera.lookAt(m.stride*0.35,cy,0);controls.update();}
@@ -345,12 +398,12 @@ $('linkReset').onclick=()=>{LINKS.forEach((_,i)=>{linkStyles[i]={shape:"round",c
 $('footmodes').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.foot=b.dataset.foot;
   $('footmodes').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));
   $('footHint').textContent=FOOT_HINT[state.foot];rebuildFoot(state.foot);});
-$('exportJson').onclick=()=>{const data={preset:state.preset,foot:state.foot,params:state.params,metrics:state.metrics,linkStyles:linkStyles};
+$('exportJson').onclick=()=>{const data={preset:state.preset,foot:state.foot,params:state.params,metrics:state.metrics,linkStyles:linkStyles,shell:{type:state.shell,color:state.shellColor,alpha:state.shellAlpha}};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download="jansen-leg-config.json";a.click();URL.revokeObjectURL(a.href);};
 window.addEventListener('resize',resize);
 
-buildPresets();buildSliders();buildLinkUI();$('footHint').textContent=FOOT_HINT.point;
+buildPresets();buildSliders();buildLinkUI();buildShellUI();$('footHint').textContent=FOOT_HINT.point;
 recompute();resize();fitView();$('loading').remove();requestAnimationFrame(loop);
 </script>
 </body>
