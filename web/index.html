@@ -49,6 +49,10 @@
   select.tiny{font-size:12px;padding:6px 8px;width:100%}
   .badge{font-size:10px;font-family:var(--mono);color:var(--ok);border:1px solid var(--ok);border-radius:4px;padding:1px 6px;margin-left:6px}
   .badge.off{color:var(--muted);border-color:var(--line)}
+  .bio-row{display:grid;grid-template-columns:13px 1fr;gap:8px;padding:8px 0;border-bottom:1px dashed var(--line)}
+  .bio-row:last-child{border-bottom:none}.bio-row .bt{font-size:12px;color:var(--ink)}
+  .bio-row .bd{font-size:11px;color:var(--muted);line-height:1.5;margin-top:2px}
+  .bio-sw{width:12px;height:12px;border-radius:3px;margin-top:2px}
   @media(max-width:1100px){.layout{grid-template-columns:1fr}}
 </style>
 <script type="importmap">
@@ -101,6 +105,16 @@
       </div>
       <div class="controls" style="margin-top:10px"><button id="shellToggle">隐藏外壳</button></div>
     </div>
+    <div class="card" id="bioCard">
+      <h2>⑥ 步态与仿生原型</h2>
+      <div class="legend" style="margin-top:0">六足协同步态</div>
+      <div class="seg" id="gaitSeg" style="margin-top:6px"></div>
+      <div class="legend" id="gaitHint" style="margin-top:6px"></div>
+      <div class="legend" style="margin-top:12px">生物原型：昆虫（六足）</div>
+      <div id="bioMap"></div>
+      <div class="controls" style="margin-top:10px"><button id="bioViewBtn">高亮生物结构</button></div>
+      <div class="legend" id="bioViewHint">按功能把 11 根杆归为 4 组生物结构，对应昆虫的基节—股节—胫节—驱动肌。</div>
+    </div>
   </div>
   <div class="stage">
     <div class="controls">
@@ -109,6 +123,7 @@
       <button id="traceToggle">隐藏轨迹</button>
       <button id="viewReset">重置视角</button>
       <button id="ghostBtn">显示标准腿参照</button>
+      <button id="bioViewBtnStage">高亮生物结构</button>
       <button id="shellToggleStage">隐藏外壳</button>
       <label style="color:var(--muted);font-size:12px">转速
         <input type="range" id="speed" min="5" max="180" value="60" style="width:100px;vertical-align:middle">
@@ -198,6 +213,24 @@ const LINK_COLORS={silver:0x9aa7b8,orange:0xf6ad55,blue:0x4a90d9,gold:0xd4a017,c
 const SHELLS={none:{name:"无外壳",desc:"纯机构"},beetle:{name:"仿生甲虫",desc:"圆胖甲壳·复眼"},mantis:{name:"仿生螳螂",desc:"细长躯体·长触角"},strand:{name:"仿生海滩兽",desc:"背脊帆·尖尾"}};
 const SHELL_COLORS={silver:0xc9d4e0,teal:0x2fbfa8,copper:0xe07a3f,lime:0x8fd44a,pink:0xf06292,violet:0xa06fe8};
 const SHELL_HINT={none:"裸机构模式：所有连杆、关节与轨迹完全可见。",beetle:"实体甲虫：分节甲壳躯干 + 头 + 高光复眼 + 短触角，腿从腹部挂架伸出。",mantis:"实体螳螂：细长分节躯干 + 长触角 + 小头，形态轻盈。",strand:"实体海滩兽：分节躯干 + 背脊帆 + 尖尾，致敬 Theo Jansen 的步行兽。"};
+/* ===== 六足仿生：三对腿 + 步态相位 + 生物结构映射 ===== */
+const LEG_DX=62, LEG_Z=36;
+const LEG_LAYOUT=[
+  {id:"LF",label:"左前",dx:+LEG_DX,dz:-LEG_Z},
+  {id:"LM",label:"左中",dx:0,      dz:-LEG_Z},
+  {id:"LR",label:"左后",dx:-LEG_DX,dz:-LEG_Z},
+  {id:"RF",label:"右前",dx:+LEG_DX,dz:+LEG_Z},
+  {id:"RM",label:"右中",dx:0,      dz:+LEG_Z},
+  {id:"RR",label:"右后",dx:-LEG_DX,dz:+LEG_Z}];
+const GAITS={
+  tripod:{name:"三足步态",desc:"左前+左后+右中 与 右前+右后+左中 交替支撑，昆虫最稳定的步态",phases:[0,180,0,180,0,180]},
+  wave:{name:"波浪步态",desc:"六腿依次相差 60°，步波由后向前传递，动作柔和",phases:[0,60,120,180,240,300]},
+  sync:{name:"同步步态",desc:"六腿同时起落（相位全 0）——用来对比说明相位差为何必要",phases:[0,0,0,0,0,0]}};
+const BIO_GROUPS=[
+  {key:"coxa",name:"基节 coxa",desc:"三根机架摇杆：连接身体与腿根，相当于昆虫髋关节",links:[0,1,2],color:0x4fd1c5},
+  {key:"muscle",name:"驱动肌 motor",desc:"曲柄与两根传动杆：单一旋转输入驱动整条腿",links:[3,4,5],color:0xf6ad55},
+  {key:"femur",name:"股节 femur",desc:"横杆与两段小腿：主承重杆，对应昆虫粗壮股节",links:[6,7,8],color:0x68d391},
+  {key:"tibia",name:"胫节 tibia",desc:"末段足杆与足端：着地变速段，对应胫节与跗节",links:[9,10],color:0xf87171}];
 const STD=evaluate(computeTrace(DEFAULT_PARAMS,360).pts);const STD_SCORE=scoreOf(STD);
 
 /* ===== 3D 场景 ===== */
@@ -220,17 +253,21 @@ const matJoint=new THREE.MeshStandardMaterial({color:0xe2e8f0,metalness:0.3,roug
 const matFixed=new THREE.MeshStandardMaterial({color:0x4fd1c5,metalness:0.6,roughness:0.3,emissive:0x0d3b36});
 const matFoot=new THREE.MeshStandardMaterial({color:0xf87171,metalness:0.4,roughness:0.4});
 const DY=new THREE.Vector3(0,1,0);
-const linkMeshes=LINKS.map((_,i)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,1,12),(i===3?matCrank:matLink).clone());m.castShadow=true;scene.add(m);return m;});
 const linkStyles=LINKS.map((_,i)=>({shape:"round",color:i===3?"orange":"silver"}));
-function rebuildLink(i){const m=linkMeshes[i],st=linkStyles[i];
-  m.geometry.dispose();
-  m.geometry=st.shape==="square"?new THREE.BoxGeometry(4.6,1,4.6):st.shape==="flat"?new THREE.BoxGeometry(6,1,2.2):new THREE.CylinderGeometry(2.4,2.4,1,12);
-  m.material.color.setHex(LINK_COLORS[st.color]);}
-const jointMeshes={};JOINT_KEYS.forEach(k=>{const m=new THREE.Mesh(new THREE.SphereGeometry(k==='ground'||k==='crankCenter'?4.2:3.2,16,12),k==='ground'||k==='crankCenter'?matFixed:matJoint);m.castShadow=true;scene.add(m);jointMeshes[k]=m;});
-let footMesh=null;
-function rebuildFoot(mode){if(footMesh)scene.remove(footMesh);
+const legs=LEG_LAYOUT.map(cfg=>{
+  const links=LINKS.map((_,i)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,1,12),(i===3?matCrank:matLink).clone());m.castShadow=true;scene.add(m);return m;});
+  const joints={};JOINT_KEYS.forEach(k=>{const m=new THREE.Mesh(new THREE.SphereGeometry(k==='ground'||k==='crankCenter'?4.2:3.2,16,12),k==='ground'||k==='crankCenter'?matFixed:matJoint);m.castShadow=true;scene.add(m);joints[k]=m;});
+  return {...cfg,links,joints,foot:null,lastPose:null};});
+function linkColor(i){if(state.bioView){const g=BIO_GROUPS.find(g=>g.links.includes(i));return g?g.color:0x9aa7b8;}
+  return LINK_COLORS[linkStyles[i].color];}
+function applyLinkColors(i){legs.forEach(leg=>leg.links[i].material.color.setHex(linkColor(i)));}
+function applyAllLinkColors(){LINKS.forEach((_,i)=>applyLinkColors(i));}
+function rebuildLink(i){legs.forEach(leg=>{leg.links[i].geometry.dispose();
+  leg.links[i].geometry=linkStyles[i].shape==="square"?new THREE.BoxGeometry(4.6,1,4.6):linkStyles[i].shape==="flat"?new THREE.BoxGeometry(6,1,2.2):new THREE.CylinderGeometry(2.4,2.4,1,12);});
+  applyLinkColors(i);}
+function rebuildFoot(mode){legs.forEach(leg=>{if(leg.foot){scene.remove(leg.foot);leg.foot.geometry.dispose();}
   const g=mode==='point'?new THREE.ConeGeometry(5,11,16):mode==='flat'?new THREE.BoxGeometry(16,4,12):new THREE.CylinderGeometry(7,7,5,20);
-  footMesh=new THREE.Mesh(g,matFoot);footMesh.castShadow=true;scene.add(footMesh);}
+  leg.foot=new THREE.Mesh(g,matFoot);leg.foot.castShadow=true;scene.add(leg.foot);});}
 rebuildFoot('point');
 
 const ghostMat=new THREE.MeshBasicMaterial({color:0xb794f4,transparent:true,opacity:0.30,depthWrite:false});
@@ -244,19 +281,24 @@ function setGhost(on){state.ghost=on;ghostRods.forEach(m=>m.visible=on);Object.v
 
 const groundMat=new THREE.MeshStandardMaterial({color:0x141b26,metalness:0.1,roughness:0.95});
 let groundPlane=null;const grid=new THREE.GridHelper(400,40,0x2b3444,0x1c2634);grid.position.y=0;scene.add(grid);
-let traceLine=null,stanceLine=null;
-function V(p){return new THREE.Vector3(p.x,p.y,0);}
-function setBar(mesh,p0,p1){const a=V(p0),b=V(p1);const mid=a.clone().add(b).multiplyScalar(0.5);
+function V(p,leg){return new THREE.Vector3(p.x+(leg?leg.dx:0),p.y,leg?leg.dz:0);}
+function setBar(mesh,p0,p1,leg){const a=V(p0,leg),b=V(p1,leg);const mid=a.clone().add(b).multiplyScalar(0.5);
   const d=b.clone().sub(a);const len=d.length();mesh.position.copy(mid);mesh.quaternion.setFromUnitVectors(DY,d.clone().normalize());mesh.scale.set(1,len,1);}
 function updateGround(gy){if(groundPlane){scene.remove(groundPlane);groundPlane.geometry.dispose();}
   groundPlane=new THREE.Mesh(new THREE.PlaneGeometry(400,400),groundMat);groundPlane.rotation.x=-Math.PI/2;groundPlane.position.set(0,gy-1,0);groundPlane.receiveShadow=true;scene.add(groundPlane);
   grid.position.y=gy-1.02;}
-function updateTrace(tr,m){if(traceLine){scene.remove(traceLine);traceLine.geometry.dispose();}
-  if(stanceLine){scene.remove(stanceLine);stanceLine.geometry.dispose();}
-  const pts3=tr.pts.map(p=>V(p));pts3.push(pts3[0].clone());
-  traceLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts3),new THREE.LineBasicMaterial({color:0xf87171,transparent:true,opacity:0.55}));scene.add(traceLine);
+const traceLines=[],stanceLines=[];
+function updateTrace(tr,m){[...traceLines,...stanceLines].forEach(l=>{scene.remove(l);l.geometry.dispose();});traceLines.length=0;stanceLines.length=0;
+  if(!tr.pts.length)return;
+  const base=tr.pts.map(p=>V(p));base.push(base[0].clone());
   const stance=tr.pts.filter(p=>p.y<=m.groundY+m.tol).map(p=>V(p));
-  if(stance.length>1){stanceLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(stance),new THREE.LineBasicMaterial({color:0x68d391}));scene.add(stanceLine);}}
+  legs.forEach((leg,li)=>{
+    const shift=pts=>pts.map(v=>v.clone().add(new THREE.Vector3(leg.dx,0,leg.dz)));
+    const tl=new THREE.Line(new THREE.BufferGeometry().setFromPoints(shift(base)),new THREE.LineBasicMaterial({color:0xf87171,transparent:true,opacity:li===0?0.5:0.22}));
+    tl.visible=state.trace;scene.add(tl);traceLines.push(tl);
+    if(stance.length>1){const sl=new THREE.Line(new THREE.BufferGeometry().setFromPoints(shift(stance)),new THREE.LineBasicMaterial({color:0x68d391,transparent:true,opacity:li===0?0.95:0.4}));
+      sl.visible=state.trace;scene.add(sl);stanceLines.push(sl);}
+  });}
 
 /* ===== 仿生外壳：实体仿生生物（静态机身，尺寸随参数自适应） ===== */
 const shellGroup=new THREE.Group();scene.add(shellGroup);
@@ -266,41 +308,41 @@ function addBio(geo,hex,op,x,y,z,sx,sy,sz,solid){const m=new THREE.Mesh(geo,bioM
 function addRod(a,b,r,hex,op){const dir=new THREE.Vector3().subVectors(b,a),len=dir.length();const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,len,8),bioMat(hex,op,false));m.position.copy(a).add(b).multiplyScalar(0.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());shellGroup.add(m);return m;}
 function buildCreature(kind,hex,alpha){
   const p=state.params,m=state.metrics;
-  const cfg={beetle:{n:7,fat:1.0,ant:0.8,head:0.52,spine:false},
-             mantis:{n:11,fat:0.52,ant:2.2,head:0.48,spine:false},
-             strand:{n:9,fat:0.82,ant:0,head:0.44,spine:true}}[kind];
-  const BL=112+m.stride*0.55+p.a*0.55, bx=p.a*0.85, by=p.l*0.45+40;
-  const BR=(10+Math.abs(m.groundY)*0.5)*cfg.fat;
-  // 深度分层：机构在 z=0 平面运动，机身整体后移到机构之后，椭球前表面与机构留出净空，避免穿模。
-  const zBody=-(BR*0.85+26);
+  const cfg={beetle:{n:9,fat:1.0,ant:0.8,head:0.62,spine:false},
+             mantis:{n:12,fat:0.55,ant:2.2,head:0.58,spine:false},
+             strand:{n:11,fat:0.85,ant:0,head:0.55,spine:true}}[kind];
+  // 机身跨越两侧腿阵但收窄：x 覆盖前中后三对，z 半宽小于腿距，让腿从腹侧左右伸出而非被包住。
+  const BL=LEG_DX*2+82+p.a*0.4, bx=p.a*0.85, by=p.l*0.45+58;
+  const BR=(8+Math.abs(m.groundY)*0.32)*cfg.fat;
+  const TZ=LEG_Z-5; // 机身半宽略小于腿距：腿根在机身外侧，靠髋支架连接
   const x0=bx-BL/2, x1=bx+BL/2, N=cfg.n, RINGS=[];
   const sph=new THREE.SphereGeometry(1,20,14);
   for(let i=0;i<N;i++){const t=i/(N-1),x=x0+BL*t,r=BR*(0.35+0.65*Math.pow(Math.sin(Math.PI*t),0.7));
     const cc=new THREE.Color(hex);if(i%2)cc.multiplyScalar(0.82);
-    RINGS.push({x,r});addBio(sph.clone(),cc.getHex(),alpha,x,by,zBody,BL/N*0.92,r,r*0.85,false);}
-  if(cfg.spine){for(const o of RINGS)addBio(new THREE.ConeGeometry(1,1,6),hex,alpha,o.x,by+o.r+7,zBody,4,14,7,false);}
+    RINGS.push({x,r});addBio(sph.clone(),cc.getHex(),alpha,x,by,0,BL/N*0.95,r,TZ,false);}
+  if(cfg.spine){for(const o of RINGS)addBio(new THREE.ConeGeometry(1,1,6),hex,alpha,o.x,by+o.r+7,0,4,14,7,false);}
   const hr=BR*cfg.head, hx=x1+hr*0.55;
-  addBio(sph.clone(),hex,alpha,hx,by,zBody,hr*1.15,hr,hr*0.95,false);
+  addBio(sph.clone(),hex,alpha,hx,by,0,hr*1.15,hr,TZ*0.9,false);
   for(const s of [-1,1]){
-    const eye=addBio(sph.clone(),0x14202e,1,hx+hr*0.5,by+hr*0.45,zBody+s*hr*0.82,hr*0.3,hr*0.3,hr*0.28,true);
+    const eye=addBio(sph.clone(),0x14202e,1,hx+hr*0.5,by+hr*0.45,s*TZ*0.82,hr*0.3,hr*0.3,hr*0.28,true);
     eye.material.emissive=new THREE.Color(0x18324a);eye.material.emissiveIntensity=0.7;
-    addBio(sph.clone(),0xffffff,1,hx+hr*0.58,by+hr*0.52,zBody+s*hr*0.9,hr*0.1,hr*0.1,hr*0.09,true);}
+    addBio(sph.clone(),0xffffff,1,hx+hr*0.58,by+hr*0.52,s*TZ*0.9,hr*0.1,hr*0.1,hr*0.09,true);}
   if(cfg.ant>0){for(const s of [-1,1]){
-    let prev=new THREE.Vector3(hx+hr*0.8,by+hr*0.75,zBody+s*hr*0.55);
+    let prev=new THREE.Vector3(hx+hr*0.8,by+hr*0.75,s*TZ*0.55);
     for(let i=1;i<=6;i++){const t=i/6;
-      const nxt=new THREE.Vector3(hx+hr*0.8+cfg.ant*BR*t*0.95,by+hr*0.75+cfg.ant*BR*Math.sin(t*Math.PI*0.6)*0.75,zBody+s*hr*(0.55+t*0.55));
+      const nxt=new THREE.Vector3(hx+hr*0.8+cfg.ant*BR*t*0.95,by+hr*0.75+cfg.ant*BR*Math.sin(t*Math.PI*0.6)*0.75,s*TZ*(0.55+t*0.55));
       addRod(prev,nxt,hr*0.06*(1-t*0.4),hex,alpha);prev=nxt;}}}
-  // 髋关节支架：从机身腹面跨接到 z=0 机构的两个固定铰点，腿由腹侧伸出而非埋在身体里。
-  const hipY=by-BR*0.55;
-  for(const an of [[0,0],[p.a,p.l]]){
-    for(const s of [-1,1]){
-      addRod(new THREE.Vector3(an[0]+s*7,hipY,zBody+s*BR*0.28),
-             new THREE.Vector3(an[0],an[1],0),3.0,hex,Math.max(alpha,0.92));
-    }
-    // 髋关节球：明确机身与腿根的连接点
-    addBio(sph.clone(),hex,Math.max(alpha,0.92),an[0],an[1],0,4.5,4.5,4.5,true);
-  }
-  const tail=addBio(new THREE.ConeGeometry(1,1,10),hex,alpha,x0-13,by+3,zBody,BR*0.35,26,BR*0.3,false);
+  // 六条腿的髋关节支架：从机身腹面接到每条腿自己的两个固定铰点（含 x/z 偏移），腿由腹侧伸出。
+  const hipY=by-BR*0.58;
+  legs.forEach(leg=>{
+    const hipZ=Math.sign(leg.dz)*TZ*0.72;
+    [[0,0],[p.a,p.l]].forEach(an=>{
+      const px=leg.dx+an[0],pz=leg.dz,py=an[1];
+      addRod(new THREE.Vector3(leg.dx+an[0],hipY,hipZ),new THREE.Vector3(px,py,pz),3.0,hex,Math.max(alpha,0.92));
+      addBio(sph.clone(),hex,Math.max(alpha,0.92),px,py,pz,4.5,4.5,4.5,true);
+    });
+  });
+  const tail=addBio(new THREE.ConeGeometry(1,1,10),hex,alpha,x0-13,by+3,0,BR*0.35,26,BR*0.3,false);
   tail.rotation.z=Math.PI/2;
 }
 function rebuildShell(){clearShell();const t=state.shell;if(!state.shellOn||t==='none'||!state.metrics?.ok)return;
@@ -319,7 +361,7 @@ function setShellEnabled(on){
 }
 
 /* ===== 状态与 UI ===== */
-const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,ghost:false,ghostDirty:true,linkSel:0,preset:"standard",foot:"point",shellOn:true,shell:"beetle",shellColor:"teal",shellAlpha:0.88,pose:null,tr:null,metrics:null,lastTs:0};
+const state={params:{...DEFAULT_PARAMS},angle:0,speed:60,playing:false,trace:true,ghost:false,ghostDirty:true,linkSel:0,preset:"standard",foot:"point",shellOn:true,shell:"beetle",shellColor:"teal",shellAlpha:0.88,gait:"tripod",bioView:false,pose:null,tr:null,metrics:null,lastTs:0};
 const $=id=>document.getElementById(id);
 function clampParam(k,target){
   const base=state.params[k];
@@ -377,6 +419,22 @@ function buildLinkUI(){
 function syncLinkUI(){const st=linkStyles[state.linkSel];
   $('shapeSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.shape===st.shape));
   $('colorSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.color===st.color));}
+function buildGaitUI(){
+  $('gaitSeg').innerHTML=Object.entries(GAITS).map(([k,v])=>`<button data-gait="${k}" class="${k==='tripod'?'active':''}">${v.name}</button>`).join('');
+  $('gaitHint').textContent=GAITS[state.gait].desc;
+  $('gaitSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    state.gait=b.dataset.gait;
+    $('gaitSeg').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));
+    $('gaitHint').textContent=GAITS[state.gait].desc;
+    legs.forEach(leg=>leg.lastPose=null);
+  });
+  $('bioMap').innerHTML=BIO_GROUPS.map(g=>`<div class="bio-row"><span class="bio-sw" style="background:#${g.color.toString(16).padStart(6,'0')}"></span><div><div class="bt">${g.name}</div><div class="bd">${g.desc}</div></div></div>`).join('');
+  const toggle=()=>{state.bioView=!state.bioView;applyAllLinkColors();
+    const label=state.bioView?'恢复杆件配色':'高亮生物结构';
+    ['bioViewBtn','bioViewBtnStage'].forEach(id=>{const b=$(id);if(b){b.textContent=label;b.classList.toggle('primary',state.bioView);}});
+    $('bioViewHint').textContent=state.bioView?'按基节（青）—股节（绿）—驱动肌（橙）—胫节（红）着色，可对照左侧映射理解生物原型。':'按功能把 11 根杆归为 4 组生物结构，对应昆虫的基节—股节—胫节—驱动肌。';};
+  $('bioViewBtn').onclick=toggle;if($('bioViewBtnStage'))$('bioViewBtnStage').onclick=toggle;
+}
 function buildShellUI(){
   $('shellSeg').innerHTML=Object.entries(SHELLS).map(([k,v])=>`<button data-shell="${k}" class="${k==='beetle'?'active':''}">${v.name}</button>`).join('');
   $('shellColors').innerHTML=Object.entries(SHELL_COLORS).map(([k,v])=>`<button class="swatch ${k==='teal'?'active':''}" data-shellcolor="${k}" style="background:#${v.toString(16).padStart(6,'0')}" title="${k}"></button>`).join('');
@@ -408,19 +466,31 @@ function recompute(){
     $('failMsg').className='status';$('failMsg').textContent='全部角度有实数解 ✓';}
   if(m.ok){updateGround(m.groundY);updateTrace(state.tr,m);}
   rebuildShell();
-  updateCompare();state.pose=null;}
-function updatePose(){const pose=solvePose(state.params,state.angle,state.pose);state.pose=pose;
-  LINKS.forEach(([a,b],i)=>setBar(linkMeshes[i],pose[a],pose[b]));
-  JOINT_KEYS.forEach(k=>jointMeshes[k].position.copy(V(pose[k])));footMesh.position.copy(V(pose.foot));}
+  updateCompare();state.pose=null;legs.forEach(leg=>leg.lastPose=null);}
+function updatePose(){const ph=GAITS[state.gait].phases;
+  legs.forEach((leg,li)=>{
+    const ang=(state.angle+ph[li]+360)%360;
+    // 优先复用整周轨迹里的解，保证分支连续且省去重复求解
+    let pose=state.tr?.valid?state.tr.poses[Math.floor(ang)%360]:null;
+    if(!pose)pose=solvePose(state.params,ang,leg.lastPose);
+    leg.lastPose=pose;
+    LINKS.forEach(([a,b],i)=>setBar(leg.links[i],pose[a],pose[b],leg));
+    JOINT_KEYS.forEach(k=>leg.joints[k].position.copy(V(pose[k],leg)));
+    leg.foot.position.copy(V(pose.foot,leg));
+  });
+  // 机身随步态轻微起伏：三足步态一周两次触地切换，取两倍频
+  if(state.shellOn&&state.shell!=='none'){
+    shellGroup.position.y=Math.sin(state.angle*Math.PI/180*(state.gait==='sync'?1:2))*1.6;
+  }else shellGroup.position.y=0;}
 function fitView(){const m=state.metrics;if(!m.ok)return;
-  // 机构的固定铰点在 y=0、地面在 y=groundY（负值），取两者中点为观察中心。
-  let tx=m.stride*0.35, cy=(0+m.groundY)/2;
-  let span=Math.max(120,Math.abs(m.groundY)*2.2);
-  if(state.shellOn&&state.shell!=='none'){const topY=state.params.l*0.45+82;
-    cy=(m.groundY+topY)/2;tx=m.stride*0.35+26;
-    span=Math.max(span,(topY-m.groundY)*1.32);}
+  // 六足横向跨度 = 两侧腿距 + 腿自身步幅；机身顶部按参数估算，统一取景。
+  const topY=state.params.l*0.45+58+(8+Math.abs(m.groundY)*0.32)*0.9;
+  let tx=m.stride*0.35+state.params.a*0.4, cy=(m.groundY+topY)/2;
+  let span=Math.max(210,Math.abs(m.groundY)*2.4);
+  span=Math.max(span,(topY-m.groundY)*1.18,(LEG_DX*2+m.stride+120)*0.95);
+  if(!(state.shellOn&&state.shell!=='none')){cy=(0+m.groundY)/2;span=Math.max(150,(LEG_DX*2+m.stride+60)*0.8);}
   controls.target.set(tx,cy,0);
-  camera.position.set(tx+span*0.34,cy+span*0.26,span*1.12);
+  camera.position.set(tx+span*0.42,cy+span*0.30,span*1.08);
   camera.lookAt(tx,cy,0);controls.update();}
 function resize(){const w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}
 function loop(ts){if(state.playing){const dt=Math.min((ts-state.lastTs)/1000,0.05);state.angle=(state.angle+state.speed*dt)%360;}
@@ -431,7 +501,7 @@ function loop(ts){if(state.playing){const dt=Math.min((ts-state.lastTs)/1000,0.0
 $('play').onclick=()=>{state.playing=!state.playing;$('play').textContent=state.playing?'❚❚ 暂停':'▶ 播放';$('play').classList.toggle('primary',!state.playing);};
 $('step').onclick=()=>{state.angle=(state.angle+5)%360;};
 $('traceToggle').onclick=()=>{state.trace=!state.trace;$('traceToggle').textContent=state.trace?'隐藏轨迹':'显示轨迹';
-  if(traceLine)traceLine.visible=state.trace;if(stanceLine)stanceLine.visible=state.trace;};
+  traceLines.forEach(l=>l.visible=state.trace);stanceLines.forEach(l=>l.visible=state.trace);};
 $('speed').oninput=e=>{state.speed=+e.target.value;$('speedVal').textContent=state.speed+'°/s';};
 $('reset').onclick=()=>{state.params={...PRESETS[state.preset]?.p||DEFAULT_PARAMS};$('blockHint').classList.remove('show');syncSliders();recompute();fitView();};
 $('viewReset').onclick=fitView;
@@ -442,12 +512,12 @@ $('linkReset').onclick=()=>{LINKS.forEach((_,i)=>{linkStyles[i]={shape:"round",c
 $('footmodes').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.foot=b.dataset.foot;
   $('footmodes').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));
   $('footHint').textContent=FOOT_HINT[state.foot];rebuildFoot(state.foot);});
-$('exportJson').onclick=()=>{const data={preset:state.preset,foot:state.foot,params:state.params,metrics:state.metrics,linkStyles:linkStyles,shell:{on:state.shellOn,type:state.shell,color:state.shellColor,alpha:state.shellAlpha}};
+$('exportJson').onclick=()=>{const data={preset:state.preset,foot:state.foot,params:state.params,metrics:state.metrics,linkStyles:linkStyles,gait:state.gait,bioView:state.bioView,legs:LEG_LAYOUT.map(l=>({id:l.id,dx:l.dx,dz:l.dz,phase:GAITS[state.gait].phases[LEG_LAYOUT.indexOf(l)]})),shell:{on:state.shellOn,type:state.shell,color:state.shellColor,alpha:state.shellAlpha}};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download="jansen-leg-config.json";a.click();URL.revokeObjectURL(a.href);};
 window.addEventListener('resize',resize);
 
-buildPresets();buildSliders();buildLinkUI();buildShellUI();$('footHint').textContent=FOOT_HINT.point;
+buildPresets();buildSliders();buildLinkUI();buildShellUI();buildGaitUI();$('footHint').textContent=FOOT_HINT.point;
 recompute();setShellEnabled(state.shellOn);resize();fitView();$('loading').remove();requestAnimationFrame(loop);
 </script>
 </body>
